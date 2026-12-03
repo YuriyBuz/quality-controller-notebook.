@@ -420,5 +420,21 @@ group('I. «+» у клітинці та версія довідників');
   ok('I3 відповідь getCatalog несе версію бекенду', /^3\.\d+\.\d+$/.test(c.version));
 }
 
+// =====================================================================
+group('J. Чек-лист: температура котлів окремою колонкою');
+{
+  const env = envAll();
+  const token = login(env, '7777').token;
+  const sheet = env.SpreadsheetApp.openById(DATA_ID).getSheetByName('Чек-лист');
+  env.__post({ type: 'checklist', token, deviceId: 'tab-1', recordId: 'rid-k1', stage: 'Початок зміни', done: 3, total: 3, report: 'x', files: [],
+               kettleTemps: 'ВК-11: 22; ВК-3: 26!; ВК-4: -; ВК-5: 21.5; ВК-12: -' });
+  const h = sheet.rows[0];
+  const col = h.indexOf('Температура котлів');
+  ok('J1 колонка «Температура котлів» зʼявилась після recordId/emp_id', col > h.indexOf('emp_id'));
+  eq('J1 температури лягли в колонку як є', sheet.rows[sheet.getLastRow() - 1][col], 'ВК-11: 22; ВК-3: 26!; ВК-4: -; ВК-5: 21.5; ВК-12: -');
+  env.__post({ type: 'checklist', token, deviceId: 'tab-1', recordId: 'rid-k2', stage: 'Кінець зміни', done: 5, total: 5, report: 'y', files: [] });
+  eq('J2 без температур (інший етап, стара сторінка) — порожньо, не збій', sheet.rows[sheet.getLastRow() - 1][col], '');
+}
+
 console.log(`\n${fail ? '✗' : '✓'} пройдено ${pass}, провалено ${fail}`);
 process.exit(fail ? 1 : 0);
