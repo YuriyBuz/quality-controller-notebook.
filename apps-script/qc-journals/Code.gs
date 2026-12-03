@@ -128,11 +128,28 @@ function journals_() {
       row: function (d, who, photos) {
         return [now_(), who, d.stage, d.done, d.total, d.report, photos];
       },
-      // Температури котлів після нічного охолодження — окремою колонкою, щоб
-      // їх можна було аналізувати, а не шукати в тексті звіту:
-      // «ВК-11: 22; ВК-3: 26!; ВК-4: -» («!» — вище норми, «-» — котел порожній)
-      extra: ['Температура котлів'],
-      extraRow: function (d) { return [d.kettleTemps || '']; }
+      // Нові дані — лише в нових колонках праворуч від recordId/emp_id, у такому порядку:
+      //   «Фото журналу ВК-1»  — посилання на знімок журналу («Початок»)
+      //   «Санстан: зони»      — коди двох зон дня, «101.3; 201.4» («Кінець»)
+      //   «Санстан: оцінки»    — «3; 2» у тому ж порядку
+      //   «Санстан: фото»      — посилання на знімки зон через «; »
+      //   «Температура котлів» — «ВК-11: 22; ВК-3: 26!; ВК-4: -» («!» — вище норми, «-» — порожній)
+      // Знімки лягають у ту саму теку Drive, що й блок «Фото»; колонка «Фото» — за ним.
+      extra: ['Фото журналу ВК-1', 'Санстан: зони', 'Санстан: оцінки', 'Санстан: фото', 'Температура котлів'],
+      extraRow: function (d, ctx) {
+        const zones = Array.isArray(d.zones) ? d.zones : [];
+        const journal = d.journalPhoto && d.journalPhoto.data ? ctx.savePhotos([d.journalPhoto], 'VK1') : '';
+        const zonePhotos = zones.map(function (z) {
+          return z && z.photo && z.photo.data ? ctx.savePhotos([z.photo], 'Zone_' + String(z.code || '').replace(/[^0-9.]/g, '')) : '';
+        }).filter(function (link) { return link; });
+        return [
+          journal,
+          zones.map(function (z) { return z.code; }).join('; '),
+          zones.map(function (z) { return z.score; }).join('; '),
+          zonePhotos.join('; '),
+          d.kettleTemps || ''
+        ];
+      }
     },
 
     packing: {
@@ -330,7 +347,15 @@ function writeJournal_(data) {
     row[colRecordId - 1] = recordId;
     row[colEmpId - 1] = session.id;
     if (config.extraRow) {
-      config.extraRow(data).forEach(function (value, i) {
+      // ctx.savePhotos — окремі знімки (не з блоку «Фото») у ту саму теку, посилання через «; »
+      const ctx = {
+        savePhotos: function (files, suffix) {
+          const blobs = createBlobs_((files || []).filter(Boolean),
+            fileBaseName_(config.filePrefix + '_' + suffix, config.fileName(data)));
+          return saveBlobs_(blobs, config.folder).replace(/,\n/g, '; ');
+        }
+      };
+      config.extraRow(data, ctx).forEach(function (value, i) {
         if (extraCols[i]) row[extraCols[i] - 1] = value;
       });
     }

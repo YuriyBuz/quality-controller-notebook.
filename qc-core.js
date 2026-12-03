@@ -28,7 +28,7 @@
         url:              '',
         section:          'unknown',
         appName:          'Блокнот QC',  // заголовок на екрані входу
-        appVersion:       '3.1.6',
+        appVersion:       '3.1.7',
         sendTimeoutMs:    60000,         // Apps Script вміє «зависати»
         photoMaxWidth:    1600,
         photoQuality:     0.72,
@@ -725,7 +725,24 @@
     /* ---------------------------------------------------------------
        ФОТО
        --------------------------------------------------------------- */
-    function compressImage(file) {
+    // Напівпрозора смуга внизу знімка з рядками тексту: дата й час, хто знімав,
+    // що саме. Малюється в сам JPEG — лишається і в Drive, і в листі.
+    function drawWatermark(c, w, h, lines) {
+        var size = Math.max(14, Math.round(w / 42));
+        var lh = Math.round(size * 1.35), pad = Math.round(size * 0.6);
+        var bandH = lines.length * lh + pad * 2;
+        c.fillStyle = 'rgba(0,0,0,0.55)';
+        c.fillRect(0, h - bandH, w, bandH);
+        c.fillStyle = '#ffffff';
+        c.font = 'bold ' + size + 'px sans-serif';
+        c.textBaseline = 'top';
+        lines.forEach(function (t, i) { c.fillText(String(t), pad, h - bandH + pad + i * lh, w - pad * 2); });
+    }
+
+    // Стиснення: довша сторона до photoMaxWidth, JPEG photoQuality.
+    // opts.watermark — масив рядків для смуги внизу (знімки «лише з камери»).
+    function compressImage(file, opts) {
+        opts = opts || {};
         return new Promise(function (resolve, reject) {
             var reader = new FileReader();
             reader.onerror = function () { reject(new Error('Не вдалося прочитати файл')); };
@@ -734,17 +751,47 @@
                 img.onerror = function () { reject(new Error('Пошкоджене зображення')); };
                 img.onload = function () {
                     var w = img.width, h = img.height;
-                    if (w > cfg.photoMaxWidth) { h = Math.round(h * (cfg.photoMaxWidth / w)); w = cfg.photoMaxWidth; }
+                    var longest = Math.max(w, h);
+                    if (longest > cfg.photoMaxWidth) {
+                        var k = cfg.photoMaxWidth / longest;
+                        w = Math.round(w * k); h = Math.round(h * k);
+                    }
                     var canvas = document.createElement('canvas');
                     canvas.width = w; canvas.height = h;
                     var c = canvas.getContext('2d');
                     c.fillStyle = '#ffffff'; c.fillRect(0, 0, w, h);
                     c.drawImage(img, 0, 0, w, h);
+                    if (opts.watermark && opts.watermark.length) drawWatermark(c, w, h, opts.watermark);
                     resolve(canvas.toDataURL('image/jpeg', cfg.photoQuality));
                 };
                 img.src = e.target.result;
             };
             reader.readAsDataURL(file);
+        });
+    }
+
+    /* Знімок «лише з камери» (журнал ВК-1, зони санстану): файл, старший за
+       maxAgeMs (типово 10 хв), відхиляється — це не щойно зроблене фото, а
+       щось із галереї. Далі стиснення як у галереї і водяний знак: дата й час,
+       ПІБ із сесії, підпис (назва пункту або код і назва зони).
+       Повертає { name, type, data, takenAt } — як елемент галереї, тож на сервер
+       і в офлайн-чергу йде тим самим шляхом. lastModified = 0 означає «невідомо»
+       (деякі камери його не ставлять) — такий файл не відхиляємо. */
+    function snapshot(file, opts) {
+        opts = opts || {};
+        var maxAge = opts.maxAgeMs === undefined ? 10 * 60 * 1000 : opts.maxAgeMs;
+        if (!file) return Promise.reject(new Error('Файл не обрано'));
+        if (maxAge > 0 && file.lastModified > 0 && Date.now() - file.lastModified > maxAge) {
+            var stale = new Error('Фото має бути зроблене щойно'); stale.code = 'STALE';
+            return Promise.reject(stale);
+        }
+        var now = new Date();
+        var who = opts.who || (session && session.journalName) || '';
+        var lines = [fmtDateTime(now)];
+        if (who) lines.push(who);
+        if (opts.label) lines.push(String(opts.label));
+        return compressImage(file, { watermark: lines }).then(function (dataUrl) {
+            return { name: (opts.label || 'photo').replace(/[^\wа-яіїєґА-ЯІЇЄҐ.-]+/g, '_') + '.jpg', type: 'image/jpeg', data: dataUrl, takenAt: now.toISOString() };
         });
     }
 
@@ -1059,6 +1106,7 @@
         isMark: isMark,
         gallery: gallery,
         compressImage: compressImage,
+        snapshot: snapshot,
         submit: submit,
         isBusy: isBusy,
         stamp: stamp,

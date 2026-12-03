@@ -58,6 +58,17 @@
         .kettle-input { -webkit-user-select: text; user-select: text; background-color: transparent; color: inherit; border: 1px solid var(--border-color, #cbd5e1); }
         .kettle-input:focus { outline: none; border-color: #10b981; box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.25); }
         .kettle-summary { font-size: 0.8rem; font-weight: 700; margin-top: 0.5rem; padding-left: 2.5rem; }
+        /* Пункти, що закриваються лише фото: журнал ВК-1 і зони санстану */
+        .snap-item, .zone { background-color: var(--card-bg-color, #fff); border: 2px solid var(--border-color, #e2e8f0); }
+        .snap-item.snap-done { border-color: #10b981; background-color: rgba(16, 185, 129, 0.08); }
+        .zone.zone-done { border-color: #10b981; background-color: rgba(16, 185, 129, 0.08); }
+        .zone.zone-bad  { border-color: #ef4444; background-color: rgba(239, 68, 68, 0.06); }
+        .zone-score { border: 2px solid var(--border-color, #cbd5e1); color: var(--text-muted-color, #64748b); background: transparent; min-width: 2.5rem; }
+        .zone-score.active-3 { border-color: #10b981; background-color: #10b981; color: #fff; }
+        .zone-score.active-2 { border-color: #f59e0b; background-color: #f59e0b; color: #fff; }
+        .zone-score.active-1 { border-color: #ef4444; background-color: #ef4444; color: #fff; }
+        .zone-comment { -webkit-user-select: text; user-select: text; background-color: transparent; color: inherit; border: 1px solid var(--border-color, #cbd5e1); }
+        .snap-preview img { border: 1px solid var(--border-color, #e2e8f0); }
         .spinner { border: 3px solid rgba(0,0,0,0.1); width: 24px; height: 24px; border-radius: 50%; border-left-color: #10b981; animation: spin 1s linear infinite; }
         @keyframes spin { 100% { transform: rotate(360deg); } }
         
@@ -103,12 +114,9 @@
         </div>
 
         <!-- Navigation Tabs -->
-        <nav class="grid grid-cols-3 gap-2 mb-6 p-1 bg-slate-100 dark:bg-slate-800 rounded-xl">
+        <nav class="grid grid-cols-2 gap-2 mb-6 p-1 bg-slate-100 dark:bg-slate-800 rounded-xl">
             <button data-view="start" class="nav-button active py-3 px-1 rounded-lg font-bold text-xs sm:text-sm text-center transition-all duration-300 transform active:scale-95">
                 Початок<br><span class="text-[10px] font-normal opacity-75 leading-tight block mt-0.5">звіт до 10:00</span>
-            </button>
-            <button data-view="during" class="nav-button py-3 px-1 rounded-lg font-bold text-xs sm:text-sm text-center transition-all duration-300 transform active:scale-95">
-                Зміна<br><span class="text-[10px] font-normal opacity-75 leading-tight block mt-0.5">звіт до 20:00</span>
             </button>
             <button data-view="end" class="nav-button py-3 px-1 rounded-lg font-bold text-xs sm:text-sm text-center transition-all duration-300 transform active:scale-95">
                 Кінець<br><span class="text-[10px] font-normal opacity-75 leading-tight block mt-0.5">звіт до 20:00</span>
@@ -127,19 +135,6 @@
                         <button id="resetStartBtn" class="px-3 py-1.5 bg-orange-500 text-white text-xs sm:text-sm font-bold rounded-lg hover:bg-orange-600 transition-colors shadow-sm active:scale-95">Скинути</button>
                     </div>
                     <ul id="list-start"></ul>
-                </div>
-            </section>
-
-            <!-- During Shift Section -->
-            <section id="duringShiftSection" class="view-section hidden">
-                <div class="card p-4 sm:p-6 rounded-2xl shadow-md border border-slate-200 dark:border-slate-700">
-                    <div class="flex justify-between items-center mb-6">
-                        <h2 class="text-xl sm:text-2xl font-bold text-blue-700 dark:text-blue-400 flex items-center gap-2">
-                            <span>Протягом зміни</span>
-                        </h2>
-                        <button id="resetDuringBtn" class="px-3 py-1.5 bg-orange-500 text-white text-xs sm:text-sm font-bold rounded-lg hover:bg-orange-600 transition-colors shadow-sm active:scale-95">Скинути</button>
-                    </div>
-                    <ul id="list-during"></ul>
                 </div>
             </section>
 
@@ -260,30 +255,98 @@
             + '<path d="M2 9h20"/><path d="M4 9h16v5.5A5.5 5.5 0 0 1 14.5 20h-5A5.5 5.5 0 0 1 4 14.5V9z"/>'
             + '<path d="M4 12H1.5M22.5 12H20"/></svg>';
 
+        // Зони санітарного стану цеху (коди з плану корпусу). Застосунок сам обирає
+        // дві різні на день — див. zonesForDate(). Список правити лише тут.
+        const ZONES = [
+            { code: '101.1',  name: 'Розлив, лінія А' },
+            { code: '101.2',  name: 'Розлив, лінія В' },
+            { code: '101.3',  name: 'Розлив, лінії С' },
+            { code: '101.9',  name: 'Варочне відділення' },
+            { code: '101.10', name: 'Етикетувальні машини' },
+            { code: '101.10', name: 'Слюсарня' },            // у плані той самий код, що й у етикетувальних машин — уточнити
+            { code: '201.1',  name: 'ВК-11' },
+            { code: '201.2',  name: 'ВК-12' },
+            { code: '201.3',  name: 'Наважка' },
+            { code: '201.4',  name: 'Підготовка сировини' },
+            { code: '201.5',  name: 'Зберігання етикетки' },
+            { code: '201.6',  name: 'Прибиральний інвентар дільниці варки' },
+            { code: '201.8',  name: 'Варочне відділення ВК-1' }
+        ];
+        const ZONES_PER_DAY = 2;
+        const SCORE_MARK = { 3: '✅', 2: '⚠️', 1: '❌' };
+
+        // Типи пунктів: normal — галочка; problem/info — галочка або форма з полями;
+        // kettles — котли з температурою; photo — закривається ЛИШЕ фото з камери;
+        // zones — дві зони дня з фото, оцінкою 1/2/3 і коментарем.
+        // Етап «Протягом зміни» прибрано: лишились «Початок» (до 10:00) і «Кінець» (до 20:00).
         const checklistItems = {
             start: [
                 { id: 'start-1-1', text: 'Перевірити чистоту та справність обладнання в лабораторії.', type: 'normal' },
-                // type 'kettles': під пунктом — котли з віконцями фактичної температури;
-                // «Відхилення» ставиться само, коли якийсь котел тепліший за норму
                 { id: 'start-1-2', text: 'Перевірити температуру соусів після нічного охолодження (t ≤ 24°C).', type: 'kettles' },
-                { id: 'start-1-4', text: 'Перевірити журнал заміни фільтрів фільтра на ВК-1.', type: 'normal' }
-            ],
-            during: [
-                { id: 'during-1-1', text: 'Перевірити гігієну персоналу (одяг, шапочки, прикраси).', type: 'normal' },
-                { id: 'during-1-2', text: 'Перевірити підготовлену сировину на дільницю підготовки сировини на відповідність і безпечність (сторонні домішки, консерванти, пакування, зберігання).', type: 'normal' },
-                { id: 'during-1-3', text: 'Провести експрес-тест показників водопідготовки (ХВО).', type: 'problem', btn: '⚠️ Відхилення', fields: ['Показник', 'Значення'] },
-                { id: 'during-1-4', text: 'Провести поточний контроль безпечності процесу.', type: 'problem', btn: '⚠️ Проблема', fields: ['Опис порушення'] },
-                { id: 'during-1-5', text: 'Виконати додаткові завдання керівника.', type: 'normal' },
-                { id: 'during-1-6', text: 'Видати консерванти варникам під підпис.', type: 'info', btn: '📝 Записати', fields: ['Варник', 'Консервант', 'Кількість'] }
+                { id: 'start-1-4', text: 'Перевірити журнал заміни фільтрів фільтра на ВК-1.', type: 'photo',
+                  btn: '📷 Сфотографувати журнал', hint: 'Сторінка з останнім записом, щоб було видно дату.', label: 'Журнал заміни фільтрів ВК-1' }
             ],
             end: [
-                { id: 'end-1-1', text: 'Провести необхідні заміри для ВСІХ варок перед постановкою на охолодження.', type: 'normal' },
                 { id: 'end-1-2', text: 'Повернути залишки консервантів та інших ТМЦ в лабораторію.', type: 'normal' },
-                { id: 'end-1-3', text: 'Перевірити санітарний стан цеху.', type: 'problem', btn: '⚠️ Незадовільно', fields: ['Опис проблеми'] },
+                { id: 'end-1-3', text: 'Перевірити санітарний стан цеху.', type: 'zones' },
                 { id: 'end-1-4', text: 'Заповнити звіт про недоліки та результати зміни.', type: 'normal' },
                 { id: 'end-1-5', text: 'Перевірити цілісність скла та пластику (відсутність бою).', type: 'normal' }
             ]
         };
+
+        // --- Знімки з камери: журнал ВК-1 і зони. Живуть у localStorage до наступного дня
+        // або до «Скинути», щоб перезавантаження сторінки їх не губило. ---
+        const CAPTURE_KEY = 'qcChecklistCapture_v1';
+        let capture = { journal: null, zones: { date: '', byCode: {} } };
+
+        function todayKey() {
+            const d = new Date();
+            return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2);
+        }
+        function hashStr(str) {
+            let h = 2166136261;
+            for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; }
+            return h >>> 0;
+        }
+        function mulberry32(a) {
+            return function () {
+                a |= 0; a = a + 0x6D2B79F5 | 0;
+                let t = Math.imul(a ^ a >>> 15, 1 | a);
+                t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+                return ((t ^ t >>> 14) >>> 0) / 4294967296;
+            };
+        }
+        // Дві різні зони на дату: seed — лише дата, тому на будь-якому пристрої,
+        // після перезавантаження чи «Скинути» того ж дня зони ті самі, назавтра — інші.
+        // Два записи з однаковим кодом не беруться разом.
+        function zonesForDate(key) {
+            const rnd = mulberry32(hashStr('qc-zones:' + key));
+            const pool = ZONES.slice(), picks = [];
+            while (picks.length < ZONES_PER_DAY && pool.length) {
+                const z = pool.splice(Math.floor(rnd() * pool.length), 1)[0];
+                if (!picks.some(function (p) { return p.code === z.code; })) picks.push(z);
+            }
+            return picks;
+        }
+        function todayZones() { return zonesForDate(todayKey()); }
+        function zoneData(code) {
+            if (capture.zones.date !== todayKey()) capture.zones = { date: todayKey(), byCode: {} };
+            if (!capture.zones.byCode[code]) capture.zones.byCode[code] = { photo: null, score: 0, comment: '' };
+            return capture.zones.byCode[code];
+        }
+        function saveCapture() {
+            try { localStorage.setItem(CAPTURE_KEY, JSON.stringify(capture)); }
+            catch (e) { showToast('Не вдалося зберегти фото на пристрої (мало місця). Відправте звіт, не перезавантажуючи сторінку.', true); }
+        }
+        function loadCapture() {
+            try {
+                const raw = JSON.parse(localStorage.getItem(CAPTURE_KEY) || 'null');
+                if (raw && typeof raw === 'object') capture = Object.assign({ journal: null, zones: { date: '', byCode: {} } }, raw);
+            } catch (e) { /* зіпсований кеш — починаємо з чистого */ }
+            const today = todayKey();
+            if (capture.journal && capture.journal.date !== today) capture.journal = null;   // вчорашнє фото журналу не рахується
+            if (!capture.zones || capture.zones.date !== today) capture.zones = { date: today, byCode: {} };
+        }
 
         // Фото кожного розділу — окрема галерея qc-core (стиснення, лічильник)
         const galleries = {};
@@ -338,10 +401,12 @@
             document.getElementById('current-date').innerText = dateStr.charAt(0).toUpperCase() + dateStr.slice(1);
 
             renderChecklist('start');
-            renderChecklist('during');
             renderChecklist('end');
-            
+
             loadState();
+            loadCapture();
+            updatePhotoItems();
+            updateZonesItem();
 
             document.body.addEventListener('click', handleClick);
             document.body.addEventListener('change', handleInput);
@@ -419,6 +484,135 @@
             };
         }
 
+        // --- Пункт «лише фото»: журнал заміни фільтрів ВК-1 ---
+        function photoItemHtml(item) {
+            return '<div class="snap-item mt-3 p-3 rounded-xl" data-snap-for="' + item.id + '">'
+                + '<div class="flex flex-wrap items-center gap-3">'
+                + '<label class="cursor-pointer bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-2 px-4 rounded-lg shadow flex items-center gap-2 text-sm">'
+                + item.btn + '<input type="file" accept="image/*" capture="environment" class="hidden snap-input" data-snap-item="' + item.id + '" data-snap-label="' + item.label + '"></label>'
+                + '<div class="snap-preview hidden relative w-16 h-16"><img class="w-16 h-16 object-cover rounded-lg" alt="">'
+                + '<button type="button" class="snap-remove absolute -top-2 -right-2 bg-red-500 text-white rounded-full w-6 h-6 text-xs font-bold" data-snap-item="' + item.id + '" title="Видалити фото">✕</button></div>'
+                + '<span class="snap-status text-xs font-bold text-muted">Фото ще немає</span>'
+                + '</div><p class="text-xs text-muted mt-2">' + item.hint + '</p></div>';
+        }
+
+        function updatePhotoItems() {
+            document.querySelectorAll('.snap-item[data-snap-for]').forEach(function (box) {
+                const li = box.closest('.checklist-item');
+                const photo = capture.journal && capture.journal.photo;
+                const prev = box.querySelector('.snap-preview'), st = box.querySelector('.snap-status');
+                if (photo) {
+                    prev.querySelector('img').src = photo.data; prev.classList.remove('hidden');
+                    st.textContent = '✅ Фото журналу додано ' + (photo.takenAt ? QC.fmtTime(new Date(photo.takenAt)) : '');
+                    box.classList.add('snap-done'); li.classList.add('completed');
+                } else {
+                    prev.classList.add('hidden'); prev.querySelector('img').removeAttribute('src');
+                    st.textContent = 'Фото ще немає';
+                    box.classList.remove('snap-done'); li.classList.remove('completed');
+                }
+            });
+        }
+
+        // --- Пункт «зони санстану» ---
+        function zonesItemHtml(item) {
+            return '<div class="zones mt-3" data-zones-for="' + item.id + '">'
+                + '<div class="text-xs font-bold text-muted mb-2">Зони на сьогодні (застосунок обирає сам): <span class="zones-date"></span></div>'
+                + '<div class="zone-cards grid grid-cols-1 sm:grid-cols-2 gap-3"></div>'
+                + '<p class="text-[10px] text-muted mt-2">3 — чисто, 2 — є зауваження, 1 — незадовільно. При 1 або 2 коментар обовʼязковий.</p>'
+                + '</div>';
+        }
+
+        function zoneCardHtml(z) {
+            const btn = function (n, title) {
+                return '<button type="button" class="zone-score px-3 py-1.5 rounded-lg text-sm font-extrabold" data-zone="' + z.code + '" data-score="' + n + '" title="' + title + '">' + n + '</button>';
+            };
+            return '<div class="zone rounded-xl p-3" data-zone="' + z.code + '">'
+                + '<div class="flex items-start justify-between gap-2">'
+                + '<div><span class="text-xs font-extrabold text-muted">' + z.code + '</span><div class="font-bold text-sm leading-snug">' + z.name + '</div></div>'
+                + '<span class="zone-status text-[11px] font-bold text-muted text-right"></span></div>'
+                + '<div class="mt-2 flex flex-wrap items-center gap-2">'
+                + '<label class="cursor-pointer bg-slate-700 hover:bg-slate-800 text-white font-bold py-1.5 px-3 rounded-lg text-xs flex items-center gap-1">📷 Фото зони'
+                + '<input type="file" accept="image/*" capture="environment" class="hidden snap-input" data-snap-zone="' + z.code + '" data-snap-label="' + z.code + ' ' + z.name + '"></label>'
+                + '<div class="snap-preview hidden relative w-14 h-14"><img class="w-14 h-14 object-cover rounded-lg" alt="">'
+                + '<button type="button" class="snap-remove absolute -top-2 -right-2 bg-red-500 text-white rounded-full w-6 h-6 text-xs font-bold" data-snap-zone="' + z.code + '" title="Видалити фото">✕</button></div>'
+                + '<div class="ml-auto flex gap-1">' + btn(1, 'Незадовільно') + btn(2, 'Є зауваження') + btn(3, 'Чисто') + '</div></div>'
+                + '<textarea class="zone-comment hidden w-full mt-2 p-2 rounded-lg text-sm" rows="2" placeholder="Що не так (обовʼязково при оцінці 1 або 2)" data-zone="' + z.code + '"></textarea>'
+                + '</div>';
+        }
+
+        function zoneCheck(z) {
+            const d = zoneData(z.code);
+            const needComment = d.score > 0 && d.score < 3;
+            const missing = [];
+            if (!d.photo) missing.push('немає фото');
+            if (!d.score) missing.push('немає оцінки');
+            if (needComment && !String(d.comment || '').trim()) missing.push('потрібен коментар');
+            return { data: d, missing: missing, ok: missing.length === 0 };
+        }
+
+        function updateZonesItem() {
+            const box = document.querySelector('.zones[data-zones-for]');
+            if (!box) return;
+            const li = box.closest('.checklist-item');
+            const picks = todayZones();
+            const cards = box.querySelector('.zone-cards');
+            box.querySelector('.zones-date').textContent = QC.fmtDate(new Date());
+            // картки перемальовуються лише коли змінився набір зон (новий день)
+            const have = Array.prototype.map.call(cards.querySelectorAll('.zone'), function (c) { return c.dataset.zone; }).join('|');
+            if (have !== picks.map(function (z) { return z.code; }).join('|')) cards.innerHTML = picks.map(zoneCardHtml).join('');
+            let allOk = true, anyBad = false;
+            picks.forEach(function (z) {
+                const card = cards.querySelector('.zone[data-zone="' + z.code + '"]');
+                const r = zoneCheck(z), d = r.data;
+                const prev = card.querySelector('.snap-preview');
+                if (d.photo) { prev.querySelector('img').src = d.photo.data; prev.classList.remove('hidden'); }
+                else { prev.classList.add('hidden'); prev.querySelector('img').removeAttribute('src'); }
+                card.querySelectorAll('.zone-score').forEach(function (b) {
+                    b.classList.remove('active-1', 'active-2', 'active-3');
+                    if (Number(b.dataset.score) === d.score) b.classList.add('active-' + d.score);
+                });
+                const ta = card.querySelector('.zone-comment');
+                ta.classList.toggle('hidden', !(d.score > 0 && d.score < 3));
+                if (ta.value !== (d.comment || '')) ta.value = d.comment || '';
+                card.classList.toggle('zone-done', r.ok);
+                card.classList.toggle('zone-bad', d.score > 0 && d.score < 3);
+                card.querySelector('.zone-status').textContent = r.ok ? (SCORE_MARK[d.score] + ' готово') : r.missing.join(', ');
+                if (!r.ok) allOk = false;
+                if (d.score > 0 && d.score < 3) anyBad = true;
+            });
+            li.classList.toggle('completed', allOk);
+            li.classList.toggle('has-problem', allOk && anyBad);
+        }
+
+        function setZoneScore(code, score) {
+            const d = zoneData(code);
+            d.score = Number(score) === d.score ? 0 : Number(score);
+            updateZonesItem(); saveCapture(); saveState();
+        }
+
+        function removeSnapshot(itemId, code) {
+            if (code) { zoneData(code).photo = null; updateZonesItem(); }
+            else { capture.journal = null; updatePhotoItems(); }
+            saveCapture(); saveState();
+        }
+
+        // Файл з камери → QC.snapshot: перевірка свіжості (10 хв), стиснення, водяний знак
+        function onSnapshot(input) {
+            const file = input.files && input.files[0];
+            input.value = '';
+            if (!file) return;
+            if (!validateEmployee()) return;
+            const itemId = input.dataset.snapItem, code = input.dataset.snapZone, label = input.dataset.snapLabel || '';
+            QC.snapshot(file, { label: label }).then(function (photo) {
+                if (code) { zoneData(code).photo = photo; updateZonesItem(); }
+                else { capture.journal = { date: todayKey(), photo: photo }; updatePhotoItems(); }
+                saveCapture(); saveState();
+                showToast('Фото додано');
+            }).catch(function (err) {
+                showToast(err && err.message ? err.message : 'Не вдалося обробити фото', true);
+            });
+        }
+
         function renderChecklist(section) {
             const ul = document.getElementById(`list-${section}`);
             
@@ -430,6 +624,10 @@
                 let formHtml = '';
                 if (item.type === 'kettles') {
                     formHtml = kettleGridHtml(item.id);
+                } else if (item.type === 'photo') {
+                    formHtml = photoItemHtml(item);
+                } else if (item.type === 'zones') {
+                    formHtml = zonesItemHtml(item);
                 } else if (item.type !== 'normal') {
                     const btnClass = item.type === 'info' ? 'bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300' : 'bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300';
                     actionBtn = `<button class="action-btn ml-2 px-3 py-1 rounded-lg text-xs font-bold flex items-center gap-1 ${btnClass} transition-colors hover:opacity-80" data-id="${item.id}" data-type="form">${item.btn}</button>`;
@@ -438,7 +636,9 @@
                 }
 
                 // ВИПРАВЛЕНО: gap-6 замість mr-3, щоб гарантовано розсунути чекбокс і текст
-                return `<li id="${item.id}" class="checklist-item p-4 sm:p-5 rounded-xl flex flex-col cursor-pointer select-none"><div class="flex items-center justify-between w-full"><div class="flex items-center flex-1 check-trigger gap-6" data-id="${item.id}"><div class="checkbox-icon"></div><span class="task-text text-sm sm:text-base font-medium leading-snug">${item.text}</span></div>${actionBtn}</div>${formHtml}<div class="comment-text hidden"></div></li>`;
+                const locked = item.type === 'photo' ? ' data-locked="Цей пункт закривається лише фото журналу — натисніть «Сфотографувати журнал»."'
+                             : item.type === 'zones' ? ' data-locked="Цей пункт закривається фото й оцінками обох зон."' : '';
+                return `<li id="${item.id}"${locked} class="checklist-item p-4 sm:p-5 rounded-xl flex flex-col cursor-pointer select-none"><div class="flex items-center justify-between w-full"><div class="flex items-center flex-1 check-trigger gap-6" data-id="${item.id}"><div class="checkbox-icon"></div><span class="task-text text-sm sm:text-base font-medium leading-snug">${item.text}</span></div>${actionBtn}</div>${formHtml}<div class="comment-text hidden"></div></li>`;
             }).join('');
 
             // Photo Upload HTML Block
@@ -456,7 +656,7 @@
                 </div>
             `;
 
-            const sendBtnHtml = `<button onclick="prepareReport('${section}')" class="w-full mt-8 bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-4 rounded-xl shadow-lg transition-all active:scale-[0.98] flex items-center justify-center gap-2 text-lg"><span>📤 Відправити звіт (${section === 'start' ? 'Початок' : (section === 'during' ? 'Зміна' : 'Кінець')})</span></button>`;
+            const sendBtnHtml = `<button onclick="prepareReport('${section}')" class="w-full mt-8 bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-4 rounded-xl shadow-lg transition-all active:scale-[0.98] flex items-center justify-center gap-2 text-lg"><span>📤 Відправити звіт (${section === 'start' ? 'Початок' : 'Кінець'})</span></button>`;
             
             const container = document.createElement('div');
             // ОСНОВНЕ ВИПРАВЛЕННЯ: Додано gap-6 до контейнера
@@ -483,11 +683,28 @@
             }
             
             if (e.target.id === 'resetStartBtn') resetSection('start');
-            if (e.target.id === 'resetDuringBtn') resetSection('during');
             if (e.target.id === 'resetEndBtn') resetSection('end');
+
+            if (e.target.closest('.zone-score')) {
+                e.stopPropagation();
+                if (!validateEmployee()) return;
+                const b = e.target.closest('.zone-score');
+                setZoneScore(b.dataset.zone, b.dataset.score);
+                return;
+            }
+            if (e.target.closest('.snap-remove')) {
+                e.stopPropagation();
+                const b = e.target.closest('.snap-remove');
+                removeSnapshot(b.dataset.snapItem, b.dataset.snapZone);
+                return;
+            }
+            if (e.target.closest('.zone') || e.target.closest('.snap-item')) return;   // усередині карток галочка не чіпається
 
             if (e.target.closest('.check-trigger')) {
                 if (!validateEmployee()) return;
+                const li = e.target.closest('.checklist-item');
+                // Пункти «лише фото» вручну не закриваються
+                if (li && li.dataset.locked) { showToast(li.dataset.locked, true); return; }
                 toggleItem(e.target.closest('.check-trigger').dataset.id);
             }
 
@@ -520,8 +737,14 @@
         }
 
         function handleInput(e) {
-            if (e.target.classList && e.target.classList.contains('kettle-input')) updateKettles(e.target.closest('.checklist-item'));
-            if (['INPUT', 'SELECT', 'TEXTAREA'].includes(e.target.tagName)) saveState();
+            const t = e.target;
+            if (t.classList && t.classList.contains('snap-input')) { if (e.type === 'change') onSnapshot(t); return; }
+            if (t.classList && t.classList.contains('zone-comment')) {
+                zoneData(t.dataset.zone).comment = t.value;
+                updateZonesItem(); saveCapture();
+            }
+            if (t.classList && t.classList.contains('kettle-input')) updateKettles(t.closest('.checklist-item'));
+            if (['INPUT', 'SELECT', 'TEXTAREA'].includes(t.tagName)) saveState();
         }
         
         function validateEmployee() { return QC.auth.require(); }
@@ -582,7 +805,12 @@
                     if(f) f.classList.add('hidden');
                     updateKettles(el);
                 });
-                
+                if (sectionName === 'start') capture.journal = null;
+                if (sectionName === 'end') capture.zones = { date: todayKey(), byCode: {} };   // зони дня ті самі, чистяться фото й оцінки
+                saveCapture();
+                updatePhotoItems();
+                updateZonesItem();
+
                 // Clear photos
                 clearSectionGallery(sectionName);
                 
@@ -594,9 +822,19 @@
         function prepareReport(section) {
             if (!QC.auth.require()) return;
             const session = QC.auth.session();
+            // Пункти «лише фото» без фото не пропускають звіт
+            if (section === 'start' && !(capture.journal && capture.journal.photo)) {
+                showToast('Сфотографуйте журнал заміни фільтрів ВК-1 — без фото звіт «Початок» не відправляється.', true);
+                return;
+            }
+            if (section === 'end') {
+                const problems = [];
+                todayZones().forEach(function (z) { const r = zoneCheck(z); if (!r.ok) problems.push(z.code + ' ' + z.name + ': ' + r.missing.join(', ')); });
+                if (problems.length) { showToast('Санітарний стан не заповнено. ' + problems.join('; '), true); return; }
+            }
             pendingSection = section;
             
-            const titles = { 'start': 'Початок зміни', 'during': 'Протягом зміни', 'end': 'Кінець зміни' };
+            const titles = { 'start': 'Початок зміни', 'end': 'Кінець зміни' };
             const title = titles[section];
             
             const now = new Date();
@@ -611,6 +849,8 @@
             const totalItems = listItems.length;
             let doneItems = 0;
             let kettleTemps = '';
+            let journalPhoto = null;
+            let zones = [];
 
             listItems.forEach(el => {
                 const txt = el.querySelector('.task-text').innerText;
@@ -624,6 +864,19 @@
                     const k = kettleReport(el);
                     report += `   🍲 ${k.text}\n`;
                     kettleTemps = k.column;
+                }
+                if (el.querySelector('.snap-item') && capture.journal && capture.journal.photo) {
+                    report += `   📷 Фото журналу додано\n`;
+                    journalPhoto = capture.journal.photo;
+                }
+                if (el.querySelector('.zones')) {
+                    zones = todayZones().map(function (z) {
+                        const d = zoneData(z.code);
+                        return { code: z.code, name: z.name, score: d.score, comment: String(d.comment || '').trim(), photo: d.photo };
+                    });
+                    report += '   🧹 ' + zones.map(function (z) {
+                        return z.code + ' ' + z.name + ': ' + z.score + ' ' + (SCORE_MARK[z.score] || '') + (z.comment ? ' (' + z.comment + ')' : '');
+                    }).join(' · ') + '\n';
                 }
             });
             
@@ -640,7 +893,9 @@
                 done: doneItems,
                 total: totalItems,
                 report: report,
-                kettleTemps: kettleTemps,      // окрема колонка журналу «Температура котлів» (бекенд 3.0.9+)
+                kettleTemps: kettleTemps,      // окрема колонка журналу «Температура котлів»
+                journalPhoto: journalPhoto,    // «Початок»: фото журналу ВК-1 → колонка «Фото журналу ВК-1» (бекенд 3.0.10+)
+                zones: zones,                  // «Кінець»: зони з оцінками і фото → «Санстан: зони / оцінки / фото»
                 files: files
             };
             const size = QC.checkSize(pendingReportData);

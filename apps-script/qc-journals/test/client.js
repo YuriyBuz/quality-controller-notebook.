@@ -316,6 +316,22 @@ const ui = (w) => {
     ok('B20 старий спільний кеш qc_catalog_v2 стерто', !w3.__storage.get('qc_catalog_v2'));
   }
 
+  {
+    // QC.snapshot: фото «лише з камери» — старе відхиляється ще до читання файлу
+    const w = makeBrowser({ responder: () => ({}) });
+    w.QC.configure({ url: URL, auth: false, catalog: false });
+    let err = null;
+    try { await w.QC.snapshot({ name: 'old.jpg', lastModified: Date.now() - 11 * 60 * 1000 }, { label: 'Журнал' }); } catch (e) { err = e; }
+    ok('B21 файл, старший за 10 хвилин → відхилено з поясненням', err && err.code === 'STALE' && /зроблене щойно/.test(err.message));
+    err = null;
+    try { await w.QC.snapshot({ name: 'fresh.jpg', lastModified: Date.now() - 60 * 1000 }, { label: 'Журнал' }); } catch (e) { err = e; }
+    ok('B21 свіжий файл проходить перевірку свіжості (далі — стиснення, якого в стенді немає)', !(err && err.code === 'STALE'));
+    err = null;
+    try { await w.QC.snapshot({ name: 'nodate.jpg', lastModified: 0 }, { label: 'Журнал' }); } catch (e) { err = e; }
+    ok('B21 без lastModified (камера його не ставить) — не відхиляємо як старе', !(err && err.code === 'STALE'));
+    ok('B21 типово межа 10 хвилин, її можна змінити через maxAgeMs', await w.QC.snapshot({ name: 'o.jpg', lastModified: Date.now() - 11 * 60 * 1000 }, { maxAgeMs: 0 }).then(() => true, e => e.code !== 'STALE'));
+  }
+
   // =====================================================================
   group('B2. Розклад оновлення довідників');
   {

@@ -436,5 +436,34 @@ group('J. Чек-лист: температура котлів окремою к
   eq('J2 без температур (інший етап, стара сторінка) — порожньо, не збій', sheet.rows[sheet.getLastRow() - 1][col], '');
 }
 
+// =====================================================================
+group('K. Чек-лист: фото журналу ВК-1 і зони санстану — нові колонки J–M');
+{
+  const env = envAll();
+  const token = login(env, '7777').token;
+  const sheet = env.SpreadsheetApp.openById(DATA_ID).getSheetByName('Чек-лист');
+  const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+  const r1 = env.__post({ type: 'checklist', token, deviceId: 'tab-1', recordId: 'rid-j1', stage: 'Початок зміни', done: 3, total: 3, report: 'x', files: [],
+                          journalPhoto: { name: 'Журнал.jpg', type: 'image/jpeg', data: PNG }, kettleTemps: 'ВК-11: 22' });
+  const h = sheet.rows[0];
+  const idx = n => h.indexOf(n);
+  eq('K1 колонки A–I не зсунуто', h.slice(0, 9), ['Дата запису', 'Контролер', 'Етап', 'Виконано', 'Всього', 'Текст звіту', 'Фото', 'recordId', 'emp_id']);
+  eq('K1 нові колонки саме в такому порядку: J–M, далі температура', h.slice(9, 14), ['Фото журналу ВК-1', 'Санстан: зони', 'Санстан: оцінки', 'Санстан: фото', 'Температура котлів']);
+  let row = sheet.rows[sheet.getLastRow() - 1];
+  ok('K2 «Початок»: посилання на фото журналу в J, зони порожні', r1.result === 'success' && /drive\.google\.com/.test(row[idx('Фото журналу ВК-1')]) && row[idx('Санстан: зони')] === '' && row[idx('Температура котлів')] === 'ВК-11: 22');
+  ok('K2 файл журналу названо Checklist_VK1_…', env.__state.files.some(f => /^Checklist_VK1_/.test(f.name)));
+  const r2 = env.__post({ type: 'checklist', token, deviceId: 'tab-1', recordId: 'rid-j2', stage: 'Кінець зміни', done: 4, total: 4, report: 'y', files: [],
+                          zones: [{ code: '101.3', name: 'Розлив, лінії С', score: 3, comment: '', photo: { data: PNG } },
+                                  { code: '201.4', name: 'Підготовка сировини', score: 2, comment: 'сміття під столом', photo: { data: PNG } }] });
+  row = sheet.rows[sheet.getLastRow() - 1];
+  eq('K3 «Кінець»: коди зон і оцінки у своїх колонках', [row[idx('Санстан: зони')], row[idx('Санстан: оцінки')]], ['101.3; 201.4', '3; 2']);
+  ok('K3 два посилання на фото зон через «; »', r2.result === 'success' && row[idx('Санстан: фото')].split('; ').length === 2 && /drive\.google\.com/.test(row[idx('Санстан: фото')]));
+  ok('K3 файли зон названо за кодом', env.__state.files.some(f => /^Checklist_Zone_201\.4_/.test(f.name)) && env.__state.files.some(f => /^Checklist_Zone_101\.3_/.test(f.name)));
+  eq('K3 фото журналу в «Кінці» порожнє, колонка «Фото» — за загальним блоком', [row[idx('Фото журналу ВК-1')], row[idx('Фото')]], ['', '']);
+  env.__post({ type: 'checklist', token, deviceId: 'tab-1', recordId: 'rid-j3', stage: 'Кінець зміни', done: 4, total: 4, report: 'z', files: [] });
+  row = sheet.rows[sheet.getLastRow() - 1];
+  eq('K4 старий запис без нових полів — порожні колонки, не збій', [row[idx('Санстан: зони')], row[idx('Санстан: фото')]], ['', '']);
+}
+
 console.log(`\n${fail ? '✗' : '✓'} пройдено ${pass}, провалено ${fail}`);
 process.exit(fail ? 1 : 0);
