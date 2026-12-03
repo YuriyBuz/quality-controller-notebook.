@@ -452,17 +452,29 @@ group('K. Чек-лист: фото журналу ВК-1 і зони санст
   let row = sheet.rows[sheet.getLastRow() - 1];
   ok('K2 «Початок»: посилання на фото журналу в J, зони порожні', r1.result === 'success' && /drive\.google\.com/.test(row[idx('Фото журналу ВК-1')]) && row[idx('Санстан: зони')] === '' && row[idx('Температура котлів')] === 'ВК-11: 22');
   ok('K2 файл журналу названо Checklist_VK1_…', env.__state.files.some(f => /^Checklist_VK1_/.test(f.name)));
+  const bname = a => (typeof a.getName === 'function' ? a.getName() : a.name);
+  let mail = env.__state.sent[env.__state.sent.length - 1];
+  ok('K2 фото журналу пішло вкладенням у лист', mail && mail.attachments && mail.attachments.length === 1 && /^Checklist_VK1_/.test(bname(mail.attachments[0])));
   const r2 = env.__post({ type: 'checklist', token, deviceId: 'tab-1', recordId: 'rid-j2', stage: 'Кінець зміни', done: 4, total: 4, report: 'y', files: [],
                           zones: [{ code: '101.3', name: 'Розлив, лінії С', score: 3, comment: '', photo: { data: PNG } },
                                   { code: '201.4', name: 'Підготовка сировини', score: 2, comment: 'сміття під столом', photo: { data: PNG } }] });
   row = sheet.rows[sheet.getLastRow() - 1];
   eq('K3 «Кінець»: коди зон і оцінки у своїх колонках', [row[idx('Санстан: зони')], row[idx('Санстан: оцінки')]], ['101.3; 201.4', '3; 2']);
   ok('K3 два посилання на фото зон через «; »', r2.result === 'success' && row[idx('Санстан: фото')].split('; ').length === 2 && /drive\.google\.com/.test(row[idx('Санстан: фото')]));
+  mail = env.__state.sent[env.__state.sent.length - 1];
+  ok('K3 у листі «Кінець» два вкладення — знімки обох зон', mail && mail.attachments && mail.attachments.length === 2 && mail.attachments.map(bname).every(n => /^Checklist_Zone_/.test(n)));
   ok('K3 файли зон названо за кодом', env.__state.files.some(f => /^Checklist_Zone_201\.4_/.test(f.name)) && env.__state.files.some(f => /^Checklist_Zone_101\.3_/.test(f.name)));
   eq('K3 фото журналу в «Кінці» порожнє, колонка «Фото» — за загальним блоком', [row[idx('Фото журналу ВК-1')], row[idx('Фото')]], ['', '']);
   env.__post({ type: 'checklist', token, deviceId: 'tab-1', recordId: 'rid-j3', stage: 'Кінець зміни', done: 4, total: 4, report: 'z', files: [] });
   row = sheet.rows[sheet.getLastRow() - 1];
   eq('K4 старий запис без нових полів — порожні колонки, не збій', [row[idx('Санстан: зони')], row[idx('Санстан: фото')]], ['', '']);
+  mail = env.__state.sent[env.__state.sent.length - 1];
+  ok('K4 без фото лист без вкладень', mail && !(mail.attachments && mail.attachments.length));
+  env.__post({ type: 'checklist', token, deviceId: 'tab-1', recordId: 'rid-j4', stage: 'Кінець зміни', done: 4, total: 4, report: 'w',
+               files: [{ name: 'a.jpg', type: 'image/jpeg', data: PNG }, { name: 'b.jpg', type: 'image/jpeg', data: PNG }],
+               zones: [{ code: '201.1', name: 'ВК-11', score: 3, comment: '', photo: { data: PNG } }, { code: '201.3', name: 'Наважка', score: 1, comment: 'бруд', photo: { data: PNG } }] });
+  mail = env.__state.sent[env.__state.sent.length - 1];
+  ok('K5 загальні фото звіту + знімки зон — усі 4 у листі, порядок: спочатку загальні', mail && mail.attachments && mail.attachments.length === 4 && /^Checklist_20/.test(bname(mail.attachments[0])) && /^Checklist_Zone_/.test(bname(mail.attachments[3])));
 }
 
 console.log(`\n${fail ? '✗' : '✓'} пройдено ${pass}, провалено ${fail}`);

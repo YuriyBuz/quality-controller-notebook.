@@ -346,13 +346,16 @@ function writeJournal_(data) {
     while (row.length < width) row.push('');
     row[colRecordId - 1] = recordId;
     row[colEmpId - 1] = session.id;
+    // Окремі знімки (журнал ВК-1, зони) — не з блоку «Фото»: лягають у ту саму
+    // теку Drive, посилання через «; », і так само йдуть вкладеннями в лист.
+    const extraBlobs = [];
     if (config.extraRow) {
-      // ctx.savePhotos — окремі знімки (не з блоку «Фото») у ту саму теку, посилання через «; »
       const ctx = {
         savePhotos: function (files, suffix) {
-          const blobs = createBlobs_((files || []).filter(Boolean),
+          const made = createBlobs_((files || []).filter(Boolean),
             fileBaseName_(config.filePrefix + '_' + suffix, config.fileName(data)));
-          return saveBlobs_(blobs, config.folder).replace(/,\n/g, '; ');
+          made.forEach(function (b) { extraBlobs.push(b); });
+          return saveBlobs_(made, config.folder).replace(/,\n/g, '; ');
         }
       };
       config.extraRow(data, ctx).forEach(function (value, i) {
@@ -365,9 +368,10 @@ function writeJournal_(data) {
 
     logEvent_('info', 'write.ok', {
       actor: session.name, device: data.deviceId, section: key,
-      details: 'фото: ' + blobs.length + (recordId ? ', recordId ' + recordId : '') });
+      details: 'фото: ' + (blobs.length + extraBlobs.length) + (recordId ? ', recordId ' + recordId : '') });
 
-    sendMail_(config.subject(data), data.report, blobs, key, config.mailExtra, config.sheet);
+    // У листі — і загальні фото звіту, і знімки журналу/зон
+    sendMail_(config.subject(data), data.report, blobs.concat(extraBlobs), key, config.mailExtra, config.sheet);
 
     return { result: 'success', section: key, employee: who };
 
