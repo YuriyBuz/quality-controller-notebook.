@@ -134,10 +134,12 @@ function journals_() {
       //   «Санстан: оцінки»    — «3; 2» у тому ж порядку
       //   «Санстан: фото»      — посилання на знімки зон через «; »
       //   «Температура котлів» — «ВК-11: 22; ВК-3: 26!; ВК-4: -» («!» — вище норми, «-» — порожній)
+      //   «Фото вагів»         — посилання на знімки вагів №1–5 з гирькою через «; » («Початок»)
       // Знімки лягають у ту саму теку Drive, що й блок «Фото»; колонка «Фото» — за ним.
-      extra: ['Фото журналу ВК-1', 'Санстан: зони', 'Санстан: оцінки', 'Санстан: фото', 'Температура котлів'],
+      extra: ['Фото журналу ВК-1', 'Санстан: зони', 'Санстан: оцінки', 'Санстан: фото', 'Температура котлів', 'Фото вагів'],
       extraRow: function (d, ctx) {
         const zones = Array.isArray(d.zones) ? d.zones : [];
+        const scales = Array.isArray(d.scalePhotos) ? d.scalePhotos : [];
         const journal = d.journalPhoto && d.journalPhoto.data ? ctx.savePhotos([d.journalPhoto], 'VK1') : '';
         const zonePhotos = zones.map(function (z) {
           return z && z.photo && z.photo.data ? ctx.savePhotos([z.photo], 'Zone_' + String(z.code || '').replace(/[^0-9.]/g, '')) : '';
@@ -147,7 +149,10 @@ function journals_() {
           zones.map(function (z) { return z.code; }).join('; '),
           zones.map(function (z) { return z.score; }).join('; '),
           zonePhotos.join('; '),
-          d.kettleTemps || ''
+          d.kettleTemps || '',
+          scales.map(function (s) {
+            return s && s.photo && s.photo.data ? ctx.savePhotos([s.photo], 'Scale_' + String(s.no || '').replace(/\D/g, '')) : '';
+          }).filter(function (link) { return link; }).join('; ')
         ];
       }
     },

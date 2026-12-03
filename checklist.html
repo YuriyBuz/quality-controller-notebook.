@@ -63,6 +63,8 @@
         .snap-item.snap-done { border-color: #10b981; background-color: rgba(16, 185, 129, 0.08); }
         .zone.zone-done { border-color: #10b981; background-color: rgba(16, 185, 129, 0.08); }
         .zone.zone-bad  { border-color: #ef4444; background-color: rgba(239, 68, 68, 0.06); }
+        .scale { background-color: var(--card-bg-color, #fff); border: 2px solid var(--border-color, #e2e8f0); }
+        .scale.scale-done { border-color: #10b981; background-color: rgba(16, 185, 129, 0.08); }
         .zone-score { border: 2px solid var(--border-color, #cbd5e1); color: var(--text-muted-color, #64748b); background: transparent; min-width: 2.5rem; }
         .zone-score.active-3 { border-color: #10b981; background-color: #10b981; color: #fff; }
         .zone-score.active-2 { border-color: #f59e0b; background-color: #f59e0b; color: #fff; }
@@ -273,14 +275,18 @@
             { code: '201.8',  name: 'Варочне відділення ВК-1' }
         ];
         const ZONES_PER_DAY = 2;
+        // Ваги в цеху: у кожних свій номер. Кожні закриваються лише фото з контрольною гирькою.
+        const SCALES = [1, 2, 3, 4, 5];
         const SCORE_MARK = { 3: '✅', 2: '⚠️', 1: '❌' };
 
         // Типи пунктів: normal — галочка; problem/info — галочка або форма з полями;
         // kettles — котли з температурою; photo — закривається ЛИШЕ фото з камери;
-        // zones — дві зони дня з фото, оцінкою 1/2/3 і коментарем.
+        // scales — ваги №1–5, кожні лише фото з гирькою; zones — дві зони дня з фото, оцінкою 1/2/3 і коментарем.
         // Етап «Протягом зміни» прибрано: лишились «Початок» (до 10:00) і «Кінець» (до 20:00).
         const checklistItems = {
             start: [
+                { id: 'start-1-0', text: 'Перевірити ваги в цеху (ваги №1–5): фото кожних вагів з контрольною гирькою.', type: 'scales',
+                  hint: 'Гирька на платформі так, щоб було видно номер вагів і показання.' },
                 { id: 'start-1-1', text: 'Перевірити чистоту та справність обладнання в лабораторії.', type: 'normal' },
                 { id: 'start-1-2', text: 'Перевірити температуру соусів після нічного охолодження (t ≤ 24°C).', type: 'kettles' },
                 { id: 'start-1-4', text: 'Перевірити журнал заміни фільтрів фільтра на ВК-1.', type: 'photo',
@@ -297,7 +303,8 @@
         // --- Знімки з камери: журнал ВК-1 і зони. Живуть у localStorage до наступного дня
         // або до «Скинути», щоб перезавантаження сторінки їх не губило. ---
         const CAPTURE_KEY = 'qcChecklistCapture_v1';
-        let capture = { journal: null, zones: { date: '', byCode: {} } };
+        let capture = { journal: null, zones: { date: '', byCode: {} }, scales: { date: '', byNo: {} } };
+        function emptyCapture() { return { journal: null, zones: { date: '', byCode: {} }, scales: { date: '', byNo: {} } }; }
 
         function todayKey() {
             const d = new Date();
@@ -341,12 +348,17 @@
         function loadCapture() {
             try {
                 const raw = JSON.parse(localStorage.getItem(CAPTURE_KEY) || 'null');
-                if (raw && typeof raw === 'object') capture = Object.assign({ journal: null, zones: { date: '', byCode: {} } }, raw);
+                if (raw && typeof raw === 'object') capture = Object.assign(emptyCapture(), raw);
             } catch (e) { /* зіпсований кеш — починаємо з чистого */ }
             const today = todayKey();
             if (capture.journal && capture.journal.date !== today) capture.journal = null;   // вчорашнє фото журналу не рахується
             if (!capture.zones || capture.zones.date !== today) capture.zones = { date: today, byCode: {} };
+            if (!capture.scales || capture.scales.date !== today) capture.scales = { date: today, byNo: {} };   // вчорашні фото вагів не рахуються
         }
+        function ensureScalesToday() {
+            if (capture.scales.date !== todayKey()) capture.scales = { date: todayKey(), byNo: {} };
+        }
+        function scalePhoto(no) { ensureScalesToday(); return capture.scales.byNo[no] || null; }
 
         // Фото кожного розділу — окрема галерея qc-core (стиснення, лічильник)
         const galleries = {};
@@ -406,6 +418,7 @@
             loadState();
             loadCapture();
             updatePhotoItems();
+            updateScalesItem();
             updateZonesItem();
 
             document.body.addEventListener('click', handleClick);
@@ -513,6 +526,41 @@
             });
         }
 
+        // --- Пункт «ваги з гирькою»: п'ять карток, кожна лише фото з камери ---
+        function scalesItemHtml(item) {
+            return '<div class="scales mt-3" data-scales-for="' + item.id + '">'
+                + '<div class="scale-cards grid grid-cols-2 sm:grid-cols-3 gap-2">' + SCALES.map(scaleCardHtml).join('') + '</div>'
+                + '<div class="flex items-center justify-between mt-2"><span class="scales-summary text-xs font-bold text-muted"></span></div>'
+                + '<p class="text-xs text-muted mt-1">' + item.hint + '</p></div>';
+        }
+        function scaleCardHtml(no) {
+            return '<div class="scale rounded-xl p-2.5" data-scale="' + no + '">'
+                + '<div class="flex items-center justify-between"><span class="font-extrabold text-sm">⚖️ Ваги №' + no + '</span><span class="scale-status text-[11px] font-bold text-muted"></span></div>'
+                + '<div class="mt-2 flex items-center gap-2">'
+                + '<label class="cursor-pointer bg-slate-700 hover:bg-slate-800 text-white font-bold py-1.5 px-3 rounded-lg text-xs flex items-center gap-1">📷 Фото з гирькою'
+                + '<input type="file" accept="image/*" capture="environment" class="hidden snap-input" data-snap-scale="' + no + '" data-snap-label="Ваги №' + no + ', контрольна гирька"></label>'
+                + '<div class="snap-preview hidden relative w-12 h-12"><img class="w-12 h-12 object-cover rounded-lg" alt="">'
+                + '<button type="button" class="snap-remove absolute -top-2 -right-2 bg-red-500 text-white rounded-full w-6 h-6 text-xs font-bold" data-snap-scale="' + no + '" title="Видалити фото">✕</button></div>'
+                + '</div></div>';
+        }
+        function scalesMissing() { return SCALES.filter(function (no) { return !scalePhoto(no); }); }
+        function updateScalesItem() {
+            const box = document.querySelector('.scales[data-scales-for]');
+            if (!box) return;
+            const li = box.closest('.checklist-item');
+            let have = 0;
+            SCALES.forEach(function (no) {
+                const card = box.querySelector('.scale[data-scale="' + no + '"]');
+                const photo = scalePhoto(no), prev = card.querySelector('.snap-preview');
+                if (photo) { have++; prev.querySelector('img').src = photo.data; prev.classList.remove('hidden'); }
+                else { prev.classList.add('hidden'); prev.querySelector('img').removeAttribute('src'); }
+                card.classList.toggle('scale-done', !!photo);
+                card.querySelector('.scale-status').textContent = photo ? '✅ ' + (photo.takenAt ? QC.fmtTime(new Date(photo.takenAt)) : 'є фото') : 'немає фото';
+            });
+            box.querySelector('.scales-summary').textContent = 'Фото з гирькою: ' + have + ' з ' + SCALES.length;
+            li.classList.toggle('completed', have === SCALES.length);
+        }
+
         // --- Пункт «зони санстану» ---
         function zonesItemHtml(item) {
             return '<div class="zones mt-3" data-zones-for="' + item.id + '">'
@@ -590,8 +638,9 @@
             updateZonesItem(); saveCapture(); saveState();
         }
 
-        function removeSnapshot(itemId, code) {
+        function removeSnapshot(itemId, code, scaleNo) {
             if (code) { zoneData(code).photo = null; updateZonesItem(); }
+            else if (scaleNo) { delete capture.scales.byNo[scaleNo]; updateScalesItem(); }
             else { capture.journal = null; updatePhotoItems(); }
             saveCapture(); saveState();
         }
@@ -602,9 +651,10 @@
             input.value = '';
             if (!file) return;
             if (!validateEmployee()) return;
-            const itemId = input.dataset.snapItem, code = input.dataset.snapZone, label = input.dataset.snapLabel || '';
+            const itemId = input.dataset.snapItem, code = input.dataset.snapZone, scaleNo = input.dataset.snapScale, label = input.dataset.snapLabel || '';
             QC.snapshot(file, { label: label }).then(function (photo) {
                 if (code) { zoneData(code).photo = photo; updateZonesItem(); }
+                else if (scaleNo) { ensureScalesToday(); capture.scales.byNo[scaleNo] = photo; updateScalesItem(); }
                 else { capture.journal = { date: todayKey(), photo: photo }; updatePhotoItems(); }
                 saveCapture(); saveState();
                 showToast('Фото додано');
@@ -628,6 +678,8 @@
                     formHtml = photoItemHtml(item);
                 } else if (item.type === 'zones') {
                     formHtml = zonesItemHtml(item);
+                } else if (item.type === 'scales') {
+                    formHtml = scalesItemHtml(item);
                 } else if (item.type !== 'normal') {
                     const btnClass = item.type === 'info' ? 'bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300' : 'bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300';
                     actionBtn = `<button class="action-btn ml-2 px-3 py-1 rounded-lg text-xs font-bold flex items-center gap-1 ${btnClass} transition-colors hover:opacity-80" data-id="${item.id}" data-type="form">${item.btn}</button>`;
@@ -637,7 +689,8 @@
 
                 // ВИПРАВЛЕНО: gap-6 замість mr-3, щоб гарантовано розсунути чекбокс і текст
                 const locked = item.type === 'photo' ? ' data-locked="Цей пункт закривається лише фото журналу — натисніть «Сфотографувати журнал»."'
-                             : item.type === 'zones' ? ' data-locked="Цей пункт закривається фото й оцінками обох зон."' : '';
+                             : item.type === 'zones' ? ' data-locked="Цей пункт закривається фото й оцінками обох зон."'
+                             : item.type === 'scales' ? ' data-locked="Цей пункт закривається фото всіх пʼяти вагів із гирькою."' : '';
                 return `<li id="${item.id}"${locked} class="checklist-item p-4 sm:p-5 rounded-xl flex flex-col cursor-pointer select-none"><div class="flex items-center justify-between w-full"><div class="flex items-center flex-1 check-trigger gap-6" data-id="${item.id}"><div class="checkbox-icon"></div><span class="task-text text-sm sm:text-base font-medium leading-snug">${item.text}</span></div>${actionBtn}</div>${formHtml}<div class="comment-text hidden"></div></li>`;
             }).join('');
 
@@ -695,10 +748,10 @@
             if (e.target.closest('.snap-remove')) {
                 e.stopPropagation();
                 const b = e.target.closest('.snap-remove');
-                removeSnapshot(b.dataset.snapItem, b.dataset.snapZone);
+                removeSnapshot(b.dataset.snapItem, b.dataset.snapZone, b.dataset.snapScale);
                 return;
             }
-            if (e.target.closest('.zone') || e.target.closest('.snap-item')) return;   // усередині карток галочка не чіпається
+            if (e.target.closest('.zone') || e.target.closest('.snap-item') || e.target.closest('.scale')) return;   // усередині карток галочка не чіпається
 
             if (e.target.closest('.check-trigger')) {
                 if (!validateEmployee()) return;
@@ -805,10 +858,11 @@
                     if(f) f.classList.add('hidden');
                     updateKettles(el);
                 });
-                if (sectionName === 'start') capture.journal = null;
+                if (sectionName === 'start') { capture.journal = null; capture.scales = { date: todayKey(), byNo: {} }; }
                 if (sectionName === 'end') capture.zones = { date: todayKey(), byCode: {} };   // зони дня ті самі, чистяться фото й оцінки
                 saveCapture();
                 updatePhotoItems();
+                updateScalesItem();
                 updateZonesItem();
 
                 // Clear photos
@@ -823,9 +877,12 @@
             if (!QC.auth.require()) return;
             const session = QC.auth.session();
             // Пункти «лише фото» без фото не пропускають звіт
-            if (section === 'start' && !(capture.journal && capture.journal.photo)) {
-                showToast('Сфотографуйте журнал заміни фільтрів ВК-1 — без фото звіт «Початок» не відправляється.', true);
-                return;
+            if (section === 'start') {
+                const missing = [];
+                const noScales = scalesMissing();
+                if (noScales.length) missing.push('ваги з гирькою №' + noScales.join(', №'));
+                if (!(capture.journal && capture.journal.photo)) missing.push('журнал заміни фільтрів ВК-1');
+                if (missing.length) { showToast('Без фото звіт «Початок» не відправляється. Сфотографуйте: ' + missing.join('; ') + '.', true); return; }
             }
             if (section === 'end') {
                 const problems = [];
@@ -851,6 +908,7 @@
             let kettleTemps = '';
             let journalPhoto = null;
             let zones = [];
+            let scalePhotos = [];
 
             listItems.forEach(el => {
                 const txt = el.querySelector('.task-text').innerText;
@@ -864,6 +922,10 @@
                     const k = kettleReport(el);
                     report += `   🍲 ${k.text}\n`;
                     kettleTemps = k.column;
+                }
+                if (el.querySelector('.scales')) {
+                    scalePhotos = SCALES.filter(scalePhoto).map(function (no) { return { no: no, photo: scalePhoto(no) }; });
+                    report += '   ⚖️ Ваги №' + SCALES[0] + '–' + SCALES[SCALES.length - 1] + ': фото з гирькою ' + scalePhotos.length + ' з ' + SCALES.length + '\n';
                 }
                 if (el.querySelector('.snap-item') && capture.journal && capture.journal.photo) {
                     report += `   📷 Фото журналу додано\n`;
@@ -895,6 +957,7 @@
                 report: report,
                 kettleTemps: kettleTemps,      // окрема колонка журналу «Температура котлів»
                 journalPhoto: journalPhoto,    // «Початок»: фото журналу ВК-1 → колонка «Фото журналу ВК-1» (бекенд 3.0.11+)
+                scalePhotos: scalePhotos,      // «Початок»: ваги №1–5 з гирькою → «Фото вагів» (бекенд 3.0.12+)
                 zones: zones,                  // «Кінець»: зони з оцінками і фото → «Санстан: зони / оцінки / фото»
                 files: files
             };

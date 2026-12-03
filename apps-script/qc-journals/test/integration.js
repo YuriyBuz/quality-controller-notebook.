@@ -444,17 +444,19 @@ group('K. Чек-лист: фото журналу ВК-1 і зони санст
   const sheet = env.SpreadsheetApp.openById(DATA_ID).getSheetByName('Чек-лист');
   const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
   const r1 = env.__post({ type: 'checklist', token, deviceId: 'tab-1', recordId: 'rid-j1', stage: 'Початок зміни', done: 3, total: 3, report: 'x', files: [],
-                          journalPhoto: { name: 'Журнал.jpg', type: 'image/jpeg', data: PNG }, kettleTemps: 'ВК-11: 22' });
+                          journalPhoto: { name: 'Журнал.jpg', type: 'image/jpeg', data: PNG }, kettleTemps: 'ВК-11: 22',
+                          scalePhotos: [1, 2, 3, 4, 5].map(no => ({ no, photo: { data: PNG } })) });
   const h = sheet.rows[0];
   const idx = n => h.indexOf(n);
   eq('K1 колонки A–I не зсунуто', h.slice(0, 9), ['Дата запису', 'Контролер', 'Етап', 'Виконано', 'Всього', 'Текст звіту', 'Фото', 'recordId', 'emp_id']);
-  eq('K1 нові колонки саме в такому порядку: J–M, далі температура', h.slice(9, 14), ['Фото журналу ВК-1', 'Санстан: зони', 'Санстан: оцінки', 'Санстан: фото', 'Температура котлів']);
+  eq('K1 нові колонки саме в такому порядку: J–M, далі температура і фото вагів', h.slice(9, 15), ['Фото журналу ВК-1', 'Санстан: зони', 'Санстан: оцінки', 'Санстан: фото', 'Температура котлів', 'Фото вагів']);
   let row = sheet.rows[sheet.getLastRow() - 1];
   ok('K2 «Початок»: посилання на фото журналу в J, зони порожні', r1.result === 'success' && /drive\.google\.com/.test(row[idx('Фото журналу ВК-1')]) && row[idx('Санстан: зони')] === '' && row[idx('Температура котлів')] === 'ВК-11: 22');
   ok('K2 файл журналу названо Checklist_VK1_…', env.__state.files.some(f => /^Checklist_VK1_/.test(f.name)));
   const bname = a => (typeof a.getName === 'function' ? a.getName() : a.name);
   let mail = env.__state.sent[env.__state.sent.length - 1];
-  ok('K2 фото журналу пішло вкладенням у лист', mail && mail.attachments && mail.attachments.length === 1 && /^Checklist_VK1_/.test(bname(mail.attachments[0])));
+  ok('K2 у листі «Початок» 6 вкладень: журнал і п\'ять вагів', mail && mail.attachments && mail.attachments.length === 6 && /^Checklist_VK1_/.test(bname(mail.attachments[0])) && mail.attachments.slice(1).map(bname).every((n, i) => n.startsWith('Checklist_Scale_' + (i + 1) + '_')));
+  ok('K2 «Фото вагів»: 5 посилань через «; »', row[idx('Фото вагів')].split('; ').length === 5 && /drive\.google\.com/.test(row[idx('Фото вагів')]));
   const r2 = env.__post({ type: 'checklist', token, deviceId: 'tab-1', recordId: 'rid-j2', stage: 'Кінець зміни', done: 4, total: 4, report: 'y', files: [],
                           zones: [{ code: '101.3', name: 'Розлив, лінії С', score: 3, comment: '', photo: { data: PNG } },
                                   { code: '201.4', name: 'Підготовка сировини', score: 2, comment: 'сміття під столом', photo: { data: PNG } }] });
