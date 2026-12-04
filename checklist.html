@@ -57,6 +57,7 @@
         .kettle-ok svg { color: #059669; }
         .kettle-bad { border-color: #ef4444; background-color: rgba(239, 68, 68, 0.08); }
         .kettle-bad svg { color: #dc2626; }
+        .kettle-warn { border-color: #f59e0b; background-color: rgba(245, 158, 11, 0.08); }   /* є температура, немає № варки */
         .kettle-input { -webkit-user-select: text; user-select: text; background-color: transparent; color: inherit; border: 1px solid var(--border-color, #cbd5e1); }
         .kettle-input:focus { outline: none; border-color: #10b981; box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.25); }
         .kettle-summary { font-size: 0.8rem; font-weight: 700; margin-top: 0.5rem; padding-left: 2.5rem; }
@@ -254,7 +255,7 @@
         // порожнє віконце означає, що котел уночі не стояв із соусом.
         const KETTLES = ['ВК-11', 'ВК-3', 'ВК-4', 'ВК-5', 'ВК-12'];
         const KETTLE_MAX_C = 24;
-        const KETTLE_SVG = '<svg class="w-9 h-9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">'
+        const KETTLE_SVG = '<svg class="w-7 h-7 sm:w-9 sm:h-9 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">'
             + '<path d="M9 3c0 1.2-1 1.3-1 2.5M13 3c0 1.2-1 1.3-1 2.5"/>'
             + '<path d="M2 9h20"/><path d="M4 9h16v5.5A5.5 5.5 0 0 1 14.5 20h-5A5.5 5.5 0 0 1 4 14.5V9z"/>'
             + '<path d="M4 12H1.5M22.5 12H20"/></svg>';
@@ -432,44 +433,58 @@
         // --- Котли: температура після нічного охолодження ---
         function kettleGridHtml(itemId) {
             const cards = KETTLES.map(function (k) {
-                return '<label class="kettle flex flex-col items-center gap-1 p-1 sm:p-2 rounded-xl cursor-text" data-kettle="' + k + '">'
+                return '<div class="kettle flex sm:flex-col items-center gap-1.5 sm:gap-1 p-1 sm:p-2 rounded-xl" data-kettle="' + k + '">'
                     + KETTLE_SVG
-                    + '<span class="text-[11px] font-extrabold tracking-wide">' + k + '</span>'
+                    + '<span class="text-[11px] font-extrabold tracking-wide w-11 sm:w-auto">' + k + '</span>'
                     // type=text + inputmode=decimal: цифрова клавіатура на планшеті, кома і крапка
                     // приймаються обидві, і поле не крутить значення від прокрутки, як type=number
                     + '<input type="text" inputmode="decimal" pattern="-?[0-9]*[.,]?[0-9]*" maxlength="6" autocomplete="off" placeholder="°C" data-kettle-input="' + k + '" '
-                    + 'class="kettle-input w-full text-center text-sm font-bold rounded-lg p-1" aria-label="Температура ' + k + ', °C">'
-                    + '<span class="kettle-state text-[10px] font-bold text-muted">—</span>'
-                    + '</label>';
+                    + 'class="kettle-input flex-1 min-w-0 sm:flex-none sm:w-full text-center text-sm font-bold rounded-lg p-1" aria-label="Температура ' + k + ', °C">'
+                    // № варки (завдання) — рівно 5 цифр; вводиться разом із температурою
+                    + '<input type="text" inputmode="numeric" pattern="[0-9]*" maxlength="5" autocomplete="off" placeholder="варка" data-kettle-batch="' + k + '" '
+                    + 'class="kettle-input kettle-batch flex-[1.5] min-w-0 sm:flex-none sm:w-full text-center text-xs font-bold rounded-lg p-1" aria-label="Номер варки у ' + k + '">'
+                    + '<span class="kettle-state hidden sm:inline text-[10px] font-bold text-muted">—</span>'
+                    + '</div>';
             }).join('');
-            return '<div class="kettles mt-3 grid grid-cols-5 gap-1 sm:gap-2" data-kettles="' + itemId + '">' + cards + '</div>'
+            return '<div class="kettles mt-3 grid grid-cols-1 sm:grid-cols-5 gap-1 sm:gap-2" data-kettles="' + itemId + '">' + cards + '</div>'
                  + '<div class="kettle-summary hidden"></div>';
         }
 
         function kettleValues(el) {
             return KETTLES.map(function (k) {
                 const inp = el.querySelector('input[data-kettle-input="' + k + '"]');
+                const bInp = el.querySelector('input[data-kettle-batch="' + k + '"]');
                 const raw = inp ? String(inp.value).trim().replace(',', '.') : '';
                 const n = raw === '' ? NaN : parseFloat(raw);
-                return { name: k, raw: raw, value: isNaN(n) ? null : n };
+                const batch = bInp ? String(bInp.value).replace(/\D/g, '') : '';
+                return { name: k, raw: raw, value: isNaN(n) ? null : n, batch: batch, batchOk: /^\d{5}$/.test(batch) };
             });
         }
 
         function updateKettles(el) {
             if (!el || !el.querySelector('.kettles')) return;
             const vals = kettleValues(el);
-            let filled = 0; const bad = [];
+            let filled = 0; const bad = [], noBatch = [];
             vals.forEach(function (v) {
                 const card = el.querySelector('.kettle[data-kettle="' + v.name + '"]');
                 const state = card.querySelector('.kettle-state');
-                card.classList.remove('kettle-ok', 'kettle-bad');
+                card.classList.remove('kettle-ok', 'kettle-bad', 'kettle-warn');
                 if (v.value === null) { state.textContent = '—'; return; }
                 filled++;
+                if (!v.batchOk) { noBatch.push(v); card.classList.add('kettle-warn'); state.textContent = '№ варки?'; return; }
                 if (v.value > KETTLE_MAX_C) { bad.push(v); card.classList.add('kettle-bad'); state.textContent = '⚠️ > ' + KETTLE_MAX_C + ' °C'; }
                 else { card.classList.add('kettle-ok'); state.textContent = '✅ норма'; }
             });
             const sum = el.querySelector('.kettle-summary');
-            if (filled) {
+            if (filled && noBatch.length) {
+                // температура є, а номера варки немає — пункт не закривається
+                if (el.dataset.autoDone) { el.classList.remove('completed'); delete el.dataset.autoDone; }
+                if (el.dataset.autoProblem) { el.classList.remove('has-problem'); delete el.dataset.autoProblem; }
+                sum.textContent = 'Вкажіть № варки (5 цифр): ' + noBatch.map(function (v) { return v.name; }).join(', ');
+                sum.classList.remove('hidden', 'text-red-600', 'text-emerald-600');
+                sum.classList.add('text-amber-600');
+            } else if (filled) {
+                sum.classList.remove('text-amber-600');
                 el.classList.add('completed');
                 el.dataset.autoDone = '1';
                 if (bad.length) {
@@ -489,12 +504,19 @@
             }
         }
 
-        // Рядок для звіту і для окремої колонки журналу: «ВК-11: 22; ВК-3: 26!; ВК-4: -»
+        // Рядок для звіту і для окремих колонок журналу:
+        //   «Температура котлів»: «ВК-11: 22; ВК-3: 26!; ВК-4: -»
+        //   «№ варок у котлах»:   «ВК-11: 12345; ВК-3: 12346» (лише котли з температурою)
         function kettleReport(el) {
             const vals = kettleValues(el);
             return {
-                text: vals.map(function (v) { return v.value === null ? v.name + ': —' : v.name + ': ' + v.raw + ' °C ' + (v.value > KETTLE_MAX_C ? '⚠️' : '✅'); }).join(' · '),
+                text: vals.map(function (v) {
+                    return v.value === null ? v.name + ': —'
+                         : v.name + ': ' + v.raw + ' °C ' + (v.value > KETTLE_MAX_C ? '⚠️' : '✅') + (v.batch ? ' (варка ' + v.batch + ')' : '');
+                }).join(' · '),
                 column: vals.map(function (v) { return v.name + ': ' + (v.value === null ? '-' : v.raw + (v.value > KETTLE_MAX_C ? '!' : '')); }).join('; '),
+                batches: vals.filter(function (v) { return v.value !== null; }).map(function (v) { return v.name + ': ' + (v.batch || '-'); }).join('; '),
+                missingBatch: vals.filter(function (v) { return v.value !== null && !v.batchOk; }).map(function (v) { return v.name; }),
                 hasBad: vals.some(function (v) { return v.value !== null && v.value > KETTLE_MAX_C; })
             };
         }
@@ -799,6 +821,10 @@
                 zoneData(t.dataset.zone).comment = t.value;
                 updateZonesItem(); saveCapture();
             }
+            if (t.classList && t.classList.contains('kettle-batch')) {
+                const digits = t.value.replace(/\D/g, '').slice(0, 5);
+                if (digits !== t.value) t.value = digits;
+            }
             if (t.classList && t.classList.contains('kettle-input')) updateKettles(t.closest('.checklist-item'));
             if (['INPUT', 'SELECT', 'TEXTAREA'].includes(t.tagName)) saveState();
         }
@@ -886,6 +912,9 @@
                 if (noScales.length) missing.push('ваги з гирькою №' + noScales.join(', №'));
                 if (!(capture.journal && capture.journal.photo)) missing.push('журнал заміни фільтрів ВК-1');
                 if (missing.length) { showToast('Без фото звіт «Початок» не відправляється. Сфотографуйте: ' + missing.join('; ') + '.', true); return; }
+                const kEl = document.getElementById('start-1-2');
+                const kr = kEl ? kettleReport(kEl) : { missingBatch: [] };
+                if (kr.missingBatch.length) { showToast('Вкажіть № варки (5 цифр) для котлів з температурою: ' + kr.missingBatch.join(', '), true); return; }
             }
             if (section === 'end') {
                 const problems = [];
@@ -909,6 +938,7 @@
             const totalItems = listItems.length;
             let doneItems = 0;
             let kettleTemps = '';
+            let kettleBatches = '';
             let journalPhoto = null;
             let zones = [];
             let scalePhotos = [];
@@ -925,6 +955,7 @@
                     const k = kettleReport(el);
                     report += `   🍲 ${k.text}\n`;
                     kettleTemps = k.column;
+                    kettleBatches = k.batches;
                 }
                 if (el.querySelector('.scales')) {
                     scalePhotos = SCALES.filter(scalePhoto).map(function (no) { return { no: no, photo: scalePhoto(no) }; });
@@ -959,6 +990,7 @@
                 total: totalItems,
                 report: report,
                 kettleTemps: kettleTemps,      // окрема колонка журналу «Температура котлів»
+                kettleBatches: kettleBatches,  // «№ варок у котлах»: «ВК-11: 12345; ВК-3: 12346» (бекенд 3.1.1+)
                 journalPhoto: journalPhoto,    // «Початок»: фото журналу ВК-1 → колонка «Фото журналу ВК-1» (бекенд 3.0.11+)
                 scalePhotos: scalePhotos,      // «Початок»: ваги №1–5 з гирькою → «Фото вагів» (бекенд 3.0.12+)
                 zones: zones,                  // «Кінець»: зони з оцінками і фото → «Санстан: зони / оцінки / фото»
@@ -1008,8 +1040,14 @@
                     state.inputs[parentId][el.dataset.field] = el.value;
                 }
             });
+            state.kettleBatches = {};
             document.querySelectorAll('.kettle-input').forEach(el => {
                 const parentId = el.closest('.checklist-item').id;
+                if (el.dataset.kettleBatch !== undefined) {
+                    if (!state.kettleBatches[parentId]) state.kettleBatches[parentId] = {};
+                    state.kettleBatches[parentId][el.dataset.kettleBatch] = el.value;
+                    return;
+                }
                 if (!state.kettles[parentId]) state.kettles[parentId] = {};
                 state.kettles[parentId][el.dataset.kettleInput] = el.value;
             });
@@ -1048,6 +1086,16 @@
                     Object.keys(state.kettles[parentId]).forEach(k => {
                         const input = parent.querySelector('input[data-kettle-input="' + k + '"]');
                         if (input) input.value = state.kettles[parentId][k];
+                    });
+                });
+            }
+            if (state.kettleBatches) {
+                Object.keys(state.kettleBatches).forEach(parentId => {
+                    const parent = document.getElementById(parentId);
+                    if (!parent) return;
+                    Object.keys(state.kettleBatches[parentId]).forEach(k => {
+                        const input = parent.querySelector('input[data-kettle-batch="' + k + '"]');
+                        if (input) input.value = state.kettleBatches[parentId][k];
                     });
                 });
             }

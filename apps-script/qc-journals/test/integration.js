@@ -445,11 +445,11 @@ group('K. Чек-лист: фото журналу ВК-1 і зони санст
   const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
   const r1 = env.__post({ type: 'checklist', token, deviceId: 'tab-1', recordId: 'rid-j1', stage: 'Початок зміни', done: 3, total: 3, report: 'x', files: [],
                           journalPhoto: { name: 'Журнал.jpg', type: 'image/jpeg', data: PNG }, kettleTemps: 'ВК-11: 22',
-                          scalePhotos: [1, 2, 3, 4, 5].map(no => ({ no, photo: { data: PNG } })) });
+                          scalePhotos: [1, 2, 3, 4, 5].map(no => ({ no, photo: { data: PNG } })), kettleBatches: 'ВК-11: 12345' });
   const h = sheet.rows[0];
   const idx = n => h.indexOf(n);
   eq('K1 колонки A–I не зсунуто', h.slice(0, 9), ['Дата запису', 'Контролер', 'Етап', 'Виконано', 'Всього', 'Текст звіту', 'Фото', 'recordId', 'emp_id']);
-  eq('K1 нові колонки саме в такому порядку: J–M, далі температура і фото вагів', h.slice(9, 15), ['Фото журналу ВК-1', 'Санстан: зони', 'Санстан: оцінки', 'Санстан: фото', 'Температура котлів', 'Фото вагів']);
+  eq('K1 нові колонки саме в такому порядку: J–M, далі температура, фото вагів, № варок', h.slice(9, 16), ['Фото журналу ВК-1', 'Санстан: зони', 'Санстан: оцінки', 'Санстан: фото', 'Температура котлів', 'Фото вагів', '№ варок у котлах']);
   let row = sheet.rows[sheet.getLastRow() - 1];
   ok('K2 «Початок»: посилання на фото журналу в J, зони порожні', r1.result === 'success' && /drive\.google\.com/.test(row[idx('Фото журналу ВК-1')]) && row[idx('Санстан: зони')] === '' && row[idx('Температура котлів')] === 'ВК-11: 22');
   ok('K2 файл журналу названо Checklist_VK1_…', env.__state.files.some(f => /^Checklist_VK1_/.test(f.name)));
@@ -457,6 +457,7 @@ group('K. Чек-лист: фото журналу ВК-1 і зони санст
   let mail = env.__state.sent[env.__state.sent.length - 1];
   ok('K2 у листі «Початок» 6 вкладень: журнал і п\'ять вагів', mail && mail.attachments && mail.attachments.length === 6 && /^Checklist_VK1_/.test(bname(mail.attachments[0])) && mail.attachments.slice(1).map(bname).every((n, i) => n.startsWith('Checklist_Scale_' + (i + 1) + '_')));
   ok('K2 «Фото вагів»: 5 посилань через «; »', row[idx('Фото вагів')].split('; ').length === 5 && /drive\.google\.com/.test(row[idx('Фото вагів')]));
+  eq('K2 «№ варок у котлах» записано', row[idx('№ варок у котлах')], 'ВК-11: 12345');
   const r2 = env.__post({ type: 'checklist', token, deviceId: 'tab-1', recordId: 'rid-j2', stage: 'Кінець зміни', done: 4, total: 4, report: 'y', files: [],
                           zones: [{ code: '101.3', name: 'Розлив, лінії С', score: 3, comment: '', photo: { data: PNG } },
                                   { code: '201.4', name: 'Підготовка сировини', score: 2, comment: 'сміття під столом', photo: { data: PNG } }] });
@@ -572,7 +573,8 @@ group('L. Вхідний контроль: накладна через ШІ, н�
 
   // --- запис із новими колонками ---
   const incSheet = book.getSheetByName('Вхідний контроль');
-  const baseRec = { type: 'incoming', token, deviceId: 'tab-1', time: '03.12.2026, 14:07', supplier: 'Азеліс Україна', docNum: 'РН-0001463', product: PRODUCT, category: 'raw',
+  // час приймання — сьогодні (тести ганяються і після опівночі за Києвом)
+  const baseRec = { type: 'incoming', token, deviceId: 'tab-1', time: stamp(0, 14, 7).slice(0, 16).replace(' ', ', '), supplier: 'Азеліс Україна', docNum: 'РН-0001463', product: PRODUCT, category: 'raw',
     batch: '6335', quantity: '25кг', prodDate: '2026-08-18', expDate: '2028-08-17', checkTransport: '✅ Відповідає', checkPackage: '✅ Ціле', checkMarking: '✅ Відповідає',
     checkDocs: '✅ Наявні/ОК', checkOrganoleptic: '✅ Відповідає', comment: '', report: 'звіт', files: [{ data: PNG }] };
   const sentBefore = env.__state.sent.length;
