@@ -28,12 +28,14 @@
         url:              '',
         section:          'unknown',
         appName:          'Блокнот QC',  // заголовок на екрані входу
-        appVersion:       '3.1.7',
+        appVersion:       '3.2.0',
         sendTimeoutMs:    60000,         // Apps Script вміє «зависати»
-        photoMaxWidth:    1600,
+        photoMaxWidth:    1600,          // звичайні знімки: довша сторона, px
         photoQuality:     0.72,
+        documentMaxWidth: 2000,          // документи (накладна, сертифікат, маркування, журнал): текст має читатися ШІ
+        documentQuality:  0.8,
         photoMaxCount:    6,
-        payloadSoftLimit: 7 * 1024 * 1024,
+        payloadSoftLimit: 12 * 1024 * 1024, // вхідний контроль несе до 3 сторінок документа + маркування + точки + галерею
         maxAttempts:      5,
         flushIntervalMs:  60000,
         showBadge:        true,
@@ -725,24 +727,30 @@
     /* ---------------------------------------------------------------
        ФОТО
        --------------------------------------------------------------- */
-    // Напівпрозора смуга внизу знімка з рядками тексту: дата й час, хто знімав,
-    // що саме. Малюється в сам JPEG — лишається і в Drive, і в листі.
-    function drawWatermark(c, w, h, lines) {
-        var size = Math.max(14, Math.round(w / 42));
+    // Смуга з текстом ПІД зображенням (не поверх — щоб не закривати текст
+    // документів для ШІ): дата й час, хто знімав, що саме. Малюється в сам
+    // JPEG, тож лишається і в Drive, і в листі. Полотно стає вищим на смугу.
+    function bandMetrics(w, lines) {
+        var size = Math.max(14, Math.round(w / 48));
         var lh = Math.round(size * 1.35), pad = Math.round(size * 0.6);
-        var bandH = lines.length * lh + pad * 2;
-        c.fillStyle = 'rgba(0,0,0,0.55)';
-        c.fillRect(0, h - bandH, w, bandH);
+        return { size: size, lh: lh, pad: pad, height: lines.length * lh + pad * 2 };
+    }
+    function drawWatermark(c, w, top, lines) {
+        var m = bandMetrics(w, lines);
+        c.fillStyle = '#1e293b';
+        c.fillRect(0, top, w, m.height);
         c.fillStyle = '#ffffff';
-        c.font = 'bold ' + size + 'px sans-serif';
+        c.font = 'bold ' + m.size + 'px sans-serif';
         c.textBaseline = 'top';
-        lines.forEach(function (t, i) { c.fillText(String(t), pad, h - bandH + pad + i * lh, w - pad * 2); });
+        lines.forEach(function (t, i) { c.fillText(String(t), m.pad, top + m.pad + i * m.lh, w - m.pad * 2); });
     }
 
-    // Стиснення: довша сторона до photoMaxWidth, JPEG photoQuality.
-    // opts.watermark — масив рядків для смуги внизу (знімки «лише з камери»).
+    // Стиснення: довша сторона до opts.maxSide (типово photoMaxWidth), JPEG
+    // opts.quality (типово photoQuality). opts.watermark — рядки смуги під фото.
     function compressImage(file, opts) {
         opts = opts || {};
+        var maxSide = opts.maxSide || cfg.photoMaxWidth;
+        var quality = opts.quality || cfg.photoQuality;
         return new Promise(function (resolve, reject) {
             var reader = new FileReader();
             reader.onerror = function () { reject(new Error('Не вдалося прочитати файл')); };
@@ -752,17 +760,19 @@
                 img.onload = function () {
                     var w = img.width, h = img.height;
                     var longest = Math.max(w, h);
-                    if (longest > cfg.photoMaxWidth) {
-                        var k = cfg.photoMaxWidth / longest;
+                    if (longest > maxSide) {
+                        var k = maxSide / longest;
                         w = Math.round(w * k); h = Math.round(h * k);
                     }
+                    var lines = (opts.watermark && opts.watermark.length) ? opts.watermark : null;
+                    var bandH = lines ? bandMetrics(w, lines).height : 0;
                     var canvas = document.createElement('canvas');
-                    canvas.width = w; canvas.height = h;
+                    canvas.width = w; canvas.height = h + bandH;
                     var c = canvas.getContext('2d');
-                    c.fillStyle = '#ffffff'; c.fillRect(0, 0, w, h);
+                    c.fillStyle = '#ffffff'; c.fillRect(0, 0, w, h + bandH);
                     c.drawImage(img, 0, 0, w, h);
-                    if (opts.watermark && opts.watermark.length) drawWatermark(c, w, h, opts.watermark);
-                    resolve(canvas.toDataURL('image/jpeg', cfg.photoQuality));
+                    if (lines) drawWatermark(c, w, h, lines);
+                    resolve(canvas.toDataURL('image/jpeg', quality));
                 };
                 img.src = e.target.result;
             };
@@ -770,13 +780,16 @@
         });
     }
 
-    /* Знімок «лише з камери» (журнал ВК-1, зони санстану): файл, старший за
-       maxAgeMs (типово 10 хв), відхиляється — це не щойно зроблене фото, а
-       щось із галереї. Далі стиснення як у галереї і водяний знак: дата й час,
-       ПІБ із сесії, підпис (назва пункту або код і назва зони).
-       Повертає { name, type, data, takenAt } — як елемент галереї, тож на сервер
-       і в офлайн-чергу йде тим самим шляхом. lastModified = 0 означає «невідомо»
-       (деякі камери його не ставлять) — такий файл не відхиляємо. */
+    /* Знімок «лише з камери» (журнал ВК-1, зони, ваги, накладна, документ
+       якості, маркування): файл, старший за maxAgeMs (типово 10 хв),
+       відхиляється — це не щойно зроблене фото, а щось із галереї. Далі
+       стиснення і водяний знак смугою під фото: дата й час, ПІБ із сесії,
+       підпис (пункт, зона, контрольна точка).
+       opts.kind: 'document' — 2000 px / 0.8 (текст має читатися ШІ),
+       інакше 1600 px / 0.72 як у галереї.
+       Повертає { name, type, data, takenAt, kind } — як елемент галереї, тож на
+       сервер і в офлайн-чергу йде тим самим шляхом. lastModified = 0 означає
+       «невідомо» (деякі камери його не ставлять) — такий файл не відхиляємо. */
     function snapshot(file, opts) {
         opts = opts || {};
         var maxAge = opts.maxAgeMs === undefined ? 10 * 60 * 1000 : opts.maxAgeMs;
@@ -790,8 +803,17 @@
         var lines = [fmtDateTime(now)];
         if (who) lines.push(who);
         if (opts.label) lines.push(String(opts.label));
-        return compressImage(file, { watermark: lines }).then(function (dataUrl) {
-            return { name: (opts.label || 'photo').replace(/[^\wа-яіїєґА-ЯІЇЄҐ.-]+/g, '_') + '.jpg', type: 'image/jpeg', data: dataUrl, takenAt: now.toISOString() };
+        var isDoc = opts.kind === 'document';
+        return compressImage(file, {
+            watermark: lines,
+            maxSide: isDoc ? cfg.documentMaxWidth : cfg.photoMaxWidth,
+            quality: isDoc ? cfg.documentQuality : cfg.photoQuality
+        }).then(function (dataUrl) {
+            return {
+                name: (opts.label || 'photo').replace(/[^\wа-яіїєґА-ЯІЇЄҐ.-]+/g, '_') + '.jpg',
+                type: 'image/jpeg', data: dataUrl, takenAt: now.toISOString(),
+                kind: isDoc ? 'document' : 'photo'
+            };
         });
     }
 

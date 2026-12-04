@@ -20,6 +20,8 @@
         }
     </script>
     <style>
+        /* Увесь текст +30 % одним місцем: Tailwind рахує розміри в rem від кореня */
+        html { font-size: 130%; }
         :root { --bg-color: #f8fafc; --card-bg-color: #ffffff; --text-color: #1e293b; --text-muted-color: #64748b; --item-bg-color: #f1f5f9; --item-hover-bg-color: #e2e8f0; --border-color: #e2e8f0; }
         .dark { --bg-color: #0f172a; --card-bg-color: #1e293b; --text-color: #f1f5f9; --text-muted-color: #94a3b8; --item-bg-color: #334155; --item-hover-bg-color: #475569; --border-color: #334155; }
         body { background-color: var(--bg-color); color: var(--text-color); -webkit-tap-highlight-color: transparent; padding-bottom: 6rem; transition: background-color 0.3s ease, color 0.3s ease; }
@@ -295,7 +297,7 @@
             end: [
                 { id: 'end-1-2', text: 'Повернути залишки консервантів та інших ТМЦ в лабораторію.', type: 'normal' },
                 { id: 'end-1-3', text: 'Перевірити санітарний стан цеху.', type: 'zones' },
-                { id: 'end-1-4', text: 'Заповнити звіт про недоліки та результати зміни.', type: 'normal' },
+                { id: 'end-1-4', text: 'Заповнити звіт про результати зміни.', type: 'normal' },
                 { id: 'end-1-5', text: 'Перевірити цілісність скла та пластику (відсутність бою).', type: 'normal' }
             ]
         };
@@ -430,7 +432,7 @@
         // --- Котли: температура після нічного охолодження ---
         function kettleGridHtml(itemId) {
             const cards = KETTLES.map(function (k) {
-                return '<label class="kettle flex flex-col items-center gap-1 p-2 rounded-xl cursor-text" data-kettle="' + k + '">'
+                return '<label class="kettle flex flex-col items-center gap-1 p-1 sm:p-2 rounded-xl cursor-text" data-kettle="' + k + '">'
                     + KETTLE_SVG
                     + '<span class="text-[11px] font-extrabold tracking-wide">' + k + '</span>'
                     // type=text + inputmode=decimal: цифрова клавіатура на планшеті, кома і крапка
@@ -440,7 +442,7 @@
                     + '<span class="kettle-state text-[10px] font-bold text-muted">—</span>'
                     + '</label>';
             }).join('');
-            return '<div class="kettles mt-3 grid grid-cols-5 gap-2" data-kettles="' + itemId + '">' + cards + '</div>'
+            return '<div class="kettles mt-3 grid grid-cols-5 gap-1 sm:gap-2" data-kettles="' + itemId + '">' + cards + '</div>'
                  + '<div class="kettle-summary hidden"></div>';
         }
 
@@ -534,14 +536,15 @@
                 + '<p class="text-xs text-muted mt-1">' + item.hint + '</p></div>';
         }
         function scaleCardHtml(no) {
+            // Вузький екран: назва, статус, кнопка на всю ширину, превʼю під нею
             return '<div class="scale rounded-xl p-2.5" data-scale="' + no + '">'
-                + '<div class="flex items-center justify-between"><span class="font-extrabold text-sm">⚖️ Ваги №' + no + '</span><span class="scale-status text-[11px] font-bold text-muted"></span></div>'
-                + '<div class="mt-2 flex items-center gap-2">'
-                + '<label class="cursor-pointer bg-slate-700 hover:bg-slate-800 text-white font-bold py-1.5 px-3 rounded-lg text-xs flex items-center gap-1">📷 Фото з гирькою'
+                + '<div class="font-extrabold text-sm leading-tight">⚖️ Ваги №' + no + '</div>'
+                + '<div class="scale-status text-[11px] font-bold text-muted leading-tight mt-0.5"></div>'
+                + '<label class="cursor-pointer bg-slate-700 hover:bg-slate-800 text-white font-bold py-1.5 px-2 rounded-lg text-xs flex items-center justify-center gap-1 mt-2 w-full">📷 Фото з гирькою'
                 + '<input type="file" accept="image/*" capture="environment" class="hidden snap-input" data-snap-scale="' + no + '" data-snap-label="Ваги №' + no + ', контрольна гирька"></label>'
-                + '<div class="snap-preview hidden relative w-12 h-12"><img class="w-12 h-12 object-cover rounded-lg" alt="">'
+                + '<div class="snap-preview hidden relative w-12 h-12 mt-2"><img class="w-12 h-12 object-cover rounded-lg" alt="">'
                 + '<button type="button" class="snap-remove absolute -top-2 -right-2 bg-red-500 text-white rounded-full w-6 h-6 text-xs font-bold" data-snap-scale="' + no + '" title="Видалити фото">✕</button></div>'
-                + '</div></div>';
+                + '</div>';
         }
         function scalesMissing() { return SCALES.filter(function (no) { return !scalePhoto(no); }); }
         function updateScalesItem() {
@@ -691,7 +694,7 @@
                 const locked = item.type === 'photo' ? ' data-locked="Цей пункт закривається лише фото журналу — натисніть «Сфотографувати журнал»."'
                              : item.type === 'zones' ? ' data-locked="Цей пункт закривається фото й оцінками обох зон."'
                              : item.type === 'scales' ? ' data-locked="Цей пункт закривається фото всіх пʼяти вагів із гирькою."' : '';
-                return `<li id="${item.id}"${locked} class="checklist-item p-4 sm:p-5 rounded-xl flex flex-col cursor-pointer select-none"><div class="flex items-center justify-between w-full"><div class="flex items-center flex-1 check-trigger gap-6" data-id="${item.id}"><div class="checkbox-icon"></div><span class="task-text text-sm sm:text-base font-medium leading-snug">${item.text}</span></div>${actionBtn}</div>${formHtml}<div class="comment-text hidden"></div></li>`;
+                return `<li id="${item.id}"${locked} class="checklist-item p-4 sm:p-5 rounded-xl flex flex-col cursor-pointer select-none"><div class="flex items-center justify-between w-full"><div class="flex items-center flex-1 check-trigger gap-3 sm:gap-6" data-id="${item.id}"><div class="checkbox-icon"></div><span class="task-text text-sm sm:text-base font-medium leading-snug">${item.text}</span></div>${actionBtn}</div>${formHtml}<div class="comment-text hidden"></div></li>`;
             }).join('');
 
             // Photo Upload HTML Block
