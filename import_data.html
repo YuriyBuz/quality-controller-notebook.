@@ -340,11 +340,21 @@
                     statusBadge = `<span class="bg-emerald-100 text-emerald-800 text-xs font-bold px-2.5 py-1 rounded-full dark:bg-emerald-900 dark:text-emerald-300 flex items-center gap-1 w-fit"><span class="w-1.5 h-1.5 rounded-full bg-green-500"></span>OK</span>`;
                 }
 
+                // Вхідний контроль: результат звірки документів ШІ (✅ / ❌ / ⏳) і перевірки з накладною
+                let verifyBadge = '';
+                const badge = (text, tone, title) => `<span class="text-[11px] font-bold px-2 py-0.5 rounded-full w-fit ${tone}" title="${String(title || '').replace(/"/g, '&quot;')}">${text}</span>`;
+                const v = String(row.verify || ''), ic = String(row.invoiceCheck || '');
+                if (v) verifyBadge += badge(v.startsWith('✅') ? '✅ документи' : v.startsWith('❌') ? '❌ документи' : '⏳ звірка документів',
+                    v.startsWith('✅') ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300' : v.startsWith('❌') ? 'bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-300' : 'bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300', v);
+                if (ic) verifyBadge += badge(ic.startsWith('✅') ? '✅ накладна' : ic.startsWith('⚠️') ? '⚠️ накладна' : '⏳ накладна',
+                    ic.startsWith('✅') ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300' : ic.startsWith('⚠️') ? 'bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-300' : 'bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300', ic);
+                if (v.startsWith('❌')) verifyBadge += `<span class="text-[11px] text-red-700 dark:text-red-300 max-w-[260px] whitespace-normal">${v.slice(1).trim()}</span>`;
+
                 tr.innerHTML = `
                     <td class="px-6 py-4 font-medium whitespace-nowrap text-slate-700 dark:text-slate-300">${row.time}</td>
                     <td class="px-6 py-4 text-slate-600 dark:text-slate-300 font-medium">${row.employee}</td>
                     <td class="px-6 py-4 text-slate-500 dark:text-slate-400"><span class="bg-slate-100 dark:bg-slate-700 px-2 py-1 rounded text-xs font-bold uppercase tracking-wide text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-600">${translateSection(row.section)}</span></td>
-                    <td class="px-6 py-4 text-slate-500 dark:text-slate-400"><div class="flex flex-col gap-1">${statusBadge}<span class="truncate max-w-[150px] text-xs opacity-75" title="${row.summary}">${row.summary}</span></div></td>
+                    <td class="px-6 py-4 text-slate-500 dark:text-slate-400"><div class="flex flex-col gap-1">${statusBadge}${verifyBadge}<span class="truncate max-w-[150px] text-xs opacity-75" title="${row.summary}">${row.summary}</span></div></td>
                     <td class="px-6 py-4 text-center no-print">
                         <button onclick="openReport(${index})" class="text-fuchsia-600 hover:text-fuchsia-800 dark:text-fuchsia-400 dark:hover:text-fuchsia-300 font-bold text-sm bg-fuchsia-50 dark:bg-fuchsia-900/20 px-3 py-1.5 rounded-lg transition-colors border border-fuchsia-100 dark:border-fuchsia-800 hover:border-fuchsia-300">Переглянути</button>
                     </td>

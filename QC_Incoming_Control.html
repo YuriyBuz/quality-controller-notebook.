@@ -34,13 +34,13 @@ html[data-theme="light"]{
   --shadow:0 12px 32px -26px rgba(11,22,38,.5);
   --sheen:rgba(11,22,38,.02); --scrim:rgba(20,34,56,.55);
 }
-:root{--radius:14px}
+:root{--radius:14px;--ui-scale:1.3}   /* --ui-scale: увесь текст сторінки множиться на це число (одне місце) */
 
 *{box-sizing:border-box}
 html,body{margin:0;padding:0}
 body{
   background:var(--void); color:var(--ink);
-  font-family:'Exo 2',system-ui,sans-serif; font-size:14px;
+  font-family:'Exo 2',system-ui,sans-serif; font-size:calc(14px * var(--ui-scale));
   background-image:
     radial-gradient(1200px 620px at 50% -12%, var(--ion-soft), transparent 62%),
     linear-gradient(transparent 95%, var(--grid) 95%),
@@ -63,17 +63,17 @@ input:focus-visible,button:focus-visible,select:focus-visible,textarea:focus-vis
   box-shadow:0 1px 0 var(--ion-soft), var(--shadow);
   padding:10px 14px; display:flex; align-items:center; gap:12px; flex-wrap:wrap;
 }
-.wordmark{font-weight:800;font-size:15px;letter-spacing:.22em;text-transform:uppercase;white-space:nowrap}
+.wordmark{font-weight:800;font-size:calc(15px * var(--ui-scale));letter-spacing:.22em;text-transform:uppercase;white-space:nowrap}
 .wordmark span{color:var(--ion)}
-.hud-tel{display:flex;gap:16px;flex:1;flex-wrap:wrap;font-size:10.5px;color:var(--mute);min-width:0}
-.tel b{display:block;color:var(--ink);font-size:12px;letter-spacing:.03em;margin-top:2px}
+.hud-tel{display:flex;gap:16px;flex:1;flex-wrap:wrap;font-size:calc(10.5px * var(--ui-scale));color:var(--mute);min-width:0}
+.tel b{display:block;color:var(--ink);font-size:calc(12px * var(--ui-scale));letter-spacing:.03em;margin-top:2px}
 .tel .warn{color:var(--gold)}
 .tel .ok{color:var(--jade)}
 .hud-act{display:flex;gap:6px}
 
 .btn{
   border:1px solid var(--line2); background:var(--hull); color:var(--ink);
-  padding:8px 14px; border-radius:9px; font-size:11.5px; font-weight:600;
+  padding:8px 14px; border-radius:9px; font-size:calc(11.5px * var(--ui-scale)); font-weight:600;
   letter-spacing:.1em; text-transform:uppercase; display:inline-flex; align-items:center; gap:7px;
   transition:.18s;
 }
@@ -95,7 +95,7 @@ input:focus-visible,button:focus-visible,select:focus-visible,textarea:focus-vis
 }
 .pad{padding:16px}
 .eyebrow{
-  font-size:10px;letter-spacing:.3em;text-transform:uppercase;color:var(--dim);
+  font-size:calc(10px * var(--ui-scale));letter-spacing:.3em;text-transform:uppercase;color:var(--dim);
   display:flex;align-items:center;gap:10px;margin-bottom:14px;
 }
 .eyebrow::after{content:'';flex:1;height:1px;background:var(--line)}
@@ -110,7 +110,7 @@ input:focus-visible,button:focus-visible,select:focus-visible,textarea:focus-vis
 }
 .gate-rail .seg i{
   position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
-  font-size:8.5px;font-weight:700;letter-spacing:.12em;color:var(--dim);font-style:normal;
+  font-size:calc(8.5px * var(--ui-scale));font-weight:700;letter-spacing:.12em;color:var(--dim);font-style:normal;
 }
 .gate-rail .seg.pass{background:color-mix(in srgb, var(--jade) 22%, var(--deck));border-color:var(--jade)}
 .gate-rail .seg.pass i{color:var(--jade)}
@@ -119,39 +119,43 @@ input:focus-visible,button:focus-visible,select:focus-visible,textarea:focus-vis
 .gate-rail .seg.cur{box-shadow:var(--glow);border-color:var(--ion)}
 
 .verdict{display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap}
-.verdict .word{font-size:26px;font-weight:800;letter-spacing:.04em;line-height:1}
+.verdict .word{font-size:calc(26px * var(--ui-scale));font-weight:800;letter-spacing:.04em;line-height:1}
 .verdict .word.idle{color:var(--dim)}
 .verdict .word.ok{color:var(--jade)}
 .verdict .word.warn{color:var(--gold)}
 .verdict .word.bad{color:var(--flare)}
-.verdict .meta{font-size:10.5px;color:var(--mute);text-align:right}
+.verdict .meta{font-size:calc(10.5px * var(--ui-scale));color:var(--mute);text-align:right}
 .verdict .meta b{color:var(--ink)}
 .rim{height:2px;background:linear-gradient(90deg,transparent,var(--ion),transparent);opacity:.4}
 .rim.bad{background:linear-gradient(90deg,transparent,var(--flare),transparent);opacity:.85}
 .rim.ok{background:linear-gradient(90deg,transparent,var(--jade),transparent);opacity:.7}
 
 /* ================= поля ================= */
-.lab{font-size:9.5px;letter-spacing:.18em;text-transform:uppercase;color:var(--dim);display:block;margin-bottom:6px}
+.lab{font-size:calc(9.5px * var(--ui-scale));letter-spacing:.18em;text-transform:uppercase;color:var(--dim);display:block;margin-bottom:6px}
 .req{color:var(--flare)}
 .field{
   width:100%;background:var(--deck);border:1px solid var(--line);border-radius:9px;
-  color:var(--ink);padding:11px 12px;font-size:14px;
+  color:var(--ink);padding:11px 12px;font-size:calc(14px * var(--ui-scale));
 }
 .field:focus{border-color:var(--ion);box-shadow:var(--glow);outline:none}
 .field.mono{color:var(--ion);font-weight:700}
 select.field{appearance:none;background-image:linear-gradient(45deg,transparent 50%,var(--dim) 50%),linear-gradient(135deg,var(--dim) 50%,transparent 50%);background-position:calc(100% - 17px) 50%,calc(100% - 12px) 50%;background-size:5px 5px,5px 5px;background-repeat:no-repeat;padding-right:34px}
 html[data-theme="dark"] .field::-webkit-calendar-picker-indicator{filter:invert(.85) sepia(1) saturate(4) hue-rotate(165deg)}
-textarea.field{resize:vertical;min-height:74px;font-size:13px;line-height:1.6}
-.duo{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+textarea.field{resize:vertical;min-height:74px;font-size:calc(13px * var(--ui-scale));line-height:1.6}
+.duo{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.duo>*{min-width:0}
+.field{min-width:0;max-width:100%}
+/* вузький телефон: пари полів одна під одною, інакше дата й час вилазять за екран */
+@media (max-width:400px){.duo{grid-template-columns:1fr}}
 .row{margin-bottom:13px}
 .row:last-child{margin-bottom:0}
-.hint{font-size:10px;color:var(--dim);margin-top:5px;letter-spacing:.02em}
+.hint{font-size:calc(10px * var(--ui-scale));color:var(--dim);margin-top:5px;letter-spacing:.02em}
 
 /* сегментований вибір категорії */
 .segs{display:flex;gap:5px}
 .segs button{
   flex:1;border:1px solid var(--line);background:var(--deck);color:var(--mute);
-  padding:11px 6px;border-radius:9px;font-size:11px;font-weight:600;
+  padding:11px 6px;border-radius:9px;font-size:calc(11px * var(--ui-scale));font-weight:600;
   letter-spacing:.06em;text-transform:uppercase;transition:.15s;
 }
 .segs button:hover{border-color:var(--ion)}
@@ -162,12 +166,12 @@ textarea.field{resize:vertical;min-height:74px;font-size:13px;line-height:1.6}
 .cp:first-of-type{border-top:none;padding-top:0}
 .cp:last-of-type{padding-bottom:0}
 .cp-h{display:flex;align-items:center;gap:9px;margin-bottom:9px}
-.cp-n{font-family:'JetBrains Mono',monospace;font-size:10px;color:var(--dim);letter-spacing:.1em}
-.cp-t{font-size:13.5px;font-weight:600;flex:1}
+.cp-n{font-family:'JetBrains Mono',monospace;font-size:calc(10px * var(--ui-scale));color:var(--dim);letter-spacing:.1em}
+.cp-t{font-size:calc(13.5px * var(--ui-scale));font-weight:600;flex:1}
 .cp-opts{display:grid;grid-template-columns:1fr 1fr;gap:6px}
 .cp-opts button{
   border:1px solid var(--line);background:var(--deck);color:var(--mute);
-  padding:12px 10px;border-radius:9px;font-size:12.5px;font-weight:600;
+  padding:12px 10px;border-radius:9px;font-size:calc(12.5px * var(--ui-scale));font-weight:600;
   text-align:left;transition:.15s;display:flex;align-items:center;gap:8px;
 }
 .cp-opts button:hover{border-color:var(--line2)}
@@ -176,6 +180,34 @@ textarea.field{resize:vertical;min-height:74px;font-size:13px;line-height:1.6}
 .cp-opts button.on.pass .dot{background:var(--jade);border-color:var(--jade)}
 .cp-opts button.on.fail{background:color-mix(in srgb, var(--flare) 16%, var(--deck));border-color:var(--flare);color:var(--flare)}
 .cp-opts button.on.fail .dot{background:var(--flare);border-color:var(--flare)}
+
+/* ================= накладна ================= */
+.inv-box{display:flex;gap:8px;flex-wrap:wrap;align-items:stretch}
+.btn-cam{flex:1;min-width:170px;display:flex;align-items:center;justify-content:center;gap:8px;cursor:pointer;border:1px solid var(--ion);border-radius:10px;padding:13px 12px;font-size:calc(12px * var(--ui-scale));font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--ion);background:color-mix(in srgb, var(--ion) 14%, var(--deck));text-align:center}
+.btn-same{border:1px dashed var(--line2);background:transparent;color:var(--mute);border-radius:10px;padding:13px 12px;font-size:calc(11px * var(--ui-scale));font-weight:700;letter-spacing:.06em;text-transform:uppercase}
+.btn-same:hover{border-color:var(--ion);color:var(--ion)}
+.inv-status{margin-top:8px;font-size:calc(12px * var(--ui-scale));line-height:1.5;color:var(--mute);word-break:break-word}
+.inv-status.ok{color:var(--jade)} .inv-status.bad{color:var(--flare)} .inv-status.busy{color:var(--gold)}
+.inv-box.busy .btn-cam{animation:pulse 1.2s ease-in-out infinite}
+.inv-box.ok .btn-cam{border-color:var(--jade);color:var(--jade);background:color-mix(in srgb, var(--jade) 14%, var(--deck))}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.55}}
+.inv-preview{position:relative;width:96px;margin-top:10px}
+.inv-preview img{width:96px;height:96px;object-fit:cover;border-radius:10px;border:1px solid var(--line);display:block}
+.inv-preview .x{position:absolute;top:-6px;right:-6px;width:22px;height:22px;border-radius:50%;background:var(--flare);color:#fff;font-size:calc(11px * var(--ui-scale));border:none}
+.inv-pick{width:100%;text-align:left;border:1px solid var(--line);background:var(--deck);color:var(--ink);border-radius:10px;padding:12px;margin-bottom:8px;display:flex;flex-direction:column;gap:3px}
+.inv-pick b{font-size:calc(13px * var(--ui-scale))} .inv-pick span{font-size:calc(10.5px * var(--ui-scale));color:var(--dim)}
+.inv-pick:hover{border-color:var(--ion)}
+/* фото біля контрольних точок */
+.cp-shots-wrap{margin-top:9px}
+.cp-shots{display:grid;grid-template-columns:repeat(auto-fill,minmax(64px,1fr));gap:6px}
+.cp-shots .shot.add.need{border-color:var(--flare);color:var(--flare)}
+.cp-hint.done{color:var(--jade)}
+/* розбіжності з накладною */
+.mm-table{width:100%;border-collapse:collapse;font-size:calc(12px * var(--ui-scale));margin-bottom:14px}
+.mm-table th,.mm-table td{border:1px solid var(--line);padding:7px 8px;text-align:left;vertical-align:top;word-break:break-word}
+.mm-table th{font-size:calc(9.5px * var(--ui-scale));letter-spacing:.14em;text-transform:uppercase;color:var(--dim);background:var(--hull2)}
+.mm-table td:nth-child(2){color:var(--flare);font-weight:700} .mm-table td:nth-child(3){color:var(--jade);font-weight:700}
+.wait{display:flex;flex-direction:column;align-items:center;gap:14px;padding:10px 0;color:var(--mute);font-size:calc(12.5px * var(--ui-scale));text-align:center}
 
 /* ================= фото ================= */
 .shots{display:grid;grid-template-columns:repeat(auto-fill,minmax(84px,1fr));gap:8px}
@@ -187,11 +219,11 @@ textarea.field{resize:vertical;min-height:74px;font-size:13px;line-height:1.6}
 .shot .x{
   position:absolute;top:4px;right:4px;width:20px;height:20px;border-radius:50%;
   background:color-mix(in srgb, var(--void) 78%, transparent);border:1px solid var(--line2);
-  color:var(--ink);font-size:11px;display:flex;align-items:center;justify-content:center;
+  color:var(--ink);font-size:calc(11px * var(--ui-scale));display:flex;align-items:center;justify-content:center;
 }
-.shot.add{border-style:dashed;color:var(--dim);flex-direction:column;gap:4px;font-size:10px;letter-spacing:.14em;text-transform:uppercase}
+.shot.add{border-style:dashed;color:var(--dim);flex-direction:column;gap:4px;font-size:calc(10px * var(--ui-scale));letter-spacing:.14em;text-transform:uppercase}
 .shot.add:hover{border-color:var(--ion);color:var(--ion)}
-.shot.add .plus{font-size:22px;line-height:1}
+.shot.add .plus{font-size:calc(22px * var(--ui-scale));line-height:1}
 
 /* ================= нижня панель дій ================= */
 .dock{
@@ -205,22 +237,22 @@ textarea.field{resize:vertical;min-height:74px;font-size:13px;line-height:1.6}
 .send{
   flex:1;border:1px solid var(--ion);border-radius:11px;
   background:color-mix(in srgb, var(--ion) 20%, var(--hull));color:var(--ion);
-  padding:15px;font-size:13.5px;font-weight:800;letter-spacing:.2em;text-transform:uppercase;
-  transition:.18s;
+  padding:15px 10px;font-size:calc(12.5px * var(--ui-scale));font-weight:800;letter-spacing:.1em;text-transform:uppercase;
+  transition:.18s;min-width:0;
 }
 .send:hover{box-shadow:var(--glow)}
 .send:disabled{opacity:.4;cursor:not-allowed;box-shadow:none;border-color:var(--line2);color:var(--dim);background:var(--hull)}
 .send.bad{border-color:var(--flare);color:var(--flare);background:color-mix(in srgb, var(--flare) 18%, var(--hull))}
 .reset{
-  border:1px solid var(--line2);background:transparent;color:var(--dim);
-  padding:15px 16px;border-radius:11px;font-size:11px;font-weight:600;
+  flex-shrink:0;border:1px solid var(--line2);background:transparent;color:var(--dim);
+  padding:15px 16px;border-radius:11px;font-size:calc(11px * var(--ui-scale));font-weight:600;
   letter-spacing:.14em;text-transform:uppercase;
 }
 .reset:hover{border-color:var(--gold);color:var(--gold)}
 
 .flags{display:flex;gap:6px;flex-wrap:wrap;margin-top:12px}
 .flag{
-  font-size:9.5px;padding:4px 10px;border-radius:20px;letter-spacing:.08em;
+  font-size:calc(9.5px * var(--ui-scale));padding:4px 10px;border-radius:20px;letter-spacing:.08em;
   border:1px solid var(--flare);color:var(--flare);
   background:color-mix(in srgb, var(--flare) 12%, transparent);
 }
@@ -250,7 +282,7 @@ textarea.field{resize:vertical;min-height:74px;font-size:13px;line-height:1.6}
 /* шапка: кнопка меню + піктограма + назва */
 .back{
   border:1px solid var(--line2); background:var(--hull); color:var(--ink);
-  padding:9px 13px; border-radius:9px; font-size:11.5px; font-weight:600;
+  padding:9px 13px; border-radius:9px; font-size:calc(11.5px * var(--ui-scale)); font-weight:600;
   letter-spacing:.12em; text-transform:uppercase; display:inline-flex; align-items:center; gap:8px;
   text-decoration:none; transition:.18s; flex-shrink:0;
 }
@@ -260,7 +292,7 @@ textarea.field{resize:vertical;min-height:74px;font-size:13px;line-height:1.6}
 .brand{display:flex;align-items:center;gap:10px;flex-shrink:0}
 .mark{color:var(--ion);display:flex}
 .mark svg{width:28px;height:28px}
-.brand-sub{font-size:9px;letter-spacing:.24em;text-transform:uppercase;color:var(--ion);font-weight:600;margin-top:3px}
+.brand-sub{font-size:calc(9px * var(--ui-scale));letter-spacing:.24em;text-transform:uppercase;color:var(--ion);font-weight:600;margin-top:3px}
 .tel.act{cursor:pointer}
 .tel.act:hover b{color:var(--ion)}
 #catalogIcon.spin{animation:spin 1s linear infinite}
@@ -282,7 +314,7 @@ textarea.field{resize:vertical;min-height:74px;font-size:13px;line-height:1.6}
 .photo-remove-btn{
   position:absolute;top:4px;right:4px;width:20px;height:20px;border-radius:50%;
   background:color-mix(in srgb, var(--void) 78%, transparent);border:1px solid var(--line2);
-  color:var(--ink);font-size:11px;display:flex;align-items:center;justify-content:center;cursor:pointer;
+  color:var(--ink);font-size:calc(11px * var(--ui-scale));display:flex;align-items:center;justify-content:center;cursor:pointer;
 }
 .photo-remove-btn:hover{border-color:var(--flare);color:var(--flare)}
 label.shot.add{cursor:pointer}
@@ -304,18 +336,18 @@ label.shot.add{cursor:pointer}
   content:'';position:absolute;top:0;left:0;right:0;height:1px;
   background:linear-gradient(90deg,transparent,var(--ion),transparent);opacity:.7;
 }
-.sheet h2{margin:0 0 14px;font-size:12px;letter-spacing:.24em;text-transform:uppercase;color:var(--ion);font-weight:600}
-.sheet p{color:var(--mute);font-size:13px;line-height:1.6;margin:0 0 18px}
+.sheet h2{margin:0 0 14px;font-size:calc(12px * var(--ui-scale));letter-spacing:.24em;text-transform:uppercase;color:var(--ion);font-weight:600}
+.sheet p{color:var(--mute);font-size:calc(13px * var(--ui-scale));line-height:1.6;margin:0 0 18px}
 #reportPreview{
-  white-space:pre-wrap;font-family:'JetBrains Mono',monospace;font-size:11.5px;line-height:1.7;
+  white-space:pre-wrap;font-family:'JetBrains Mono',monospace;font-size:calc(11.5px * var(--ui-scale));line-height:1.7;
   color:var(--mute);background:var(--deck);border:1px solid var(--line);border-radius:10px;
   padding:14px;max-height:40vh;overflow:auto;margin-bottom:16px;
 }
-#sendStatus{text-align:center;font-size:15px;font-weight:700;margin-bottom:14px;min-height:1.5em}
+#sendStatus{text-align:center;font-size:calc(15px * var(--ui-scale));font-weight:700;margin-bottom:14px;min-height:1.5em}
 #sendSpinner{display:flex;justify-content:center;padding:4px 0 16px}
 .spinner{width:34px;height:34px;border-radius:50%;border:2px solid var(--line);border-top-color:var(--ion);animation:spin .8s linear infinite}
 .acts{display:flex;gap:10px}
-.acts button{flex:1;padding:14px;border-radius:10px;font-size:11.5px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;transition:.18s}
+.acts button{flex:1;padding:14px;border-radius:10px;font-size:calc(11.5px * var(--ui-scale));font-weight:700;letter-spacing:.12em;text-transform:uppercase;transition:.18s}
 .act-go{border:1px solid var(--ion);background:color-mix(in srgb, var(--ion) 20%, var(--hull));color:var(--ion)}
 .act-go:hover{box-shadow:var(--glow)}
 .act-go:disabled{opacity:.45;cursor:not-allowed;box-shadow:none}
@@ -346,12 +378,12 @@ label.shot.add{cursor:pointer}
   .hud-tel{
     grid-area:tel;
     display:grid;grid-template-columns:repeat(4,minmax(0,1fr));
-    gap:8px;font-size:9px;
+    gap:8px;font-size:calc(9px * var(--ui-scale));
     border-top:1px solid var(--line);padding-top:8px;
   }
-  .tel b{font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .wordmark{font-size:13px;letter-spacing:.12em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .brand-sub{font-size:7.5px;letter-spacing:.16em}
+  .tel b{font-size:calc(11.5px * var(--ui-scale));white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .wordmark{font-size:calc(13px * var(--ui-scale));letter-spacing:.12em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .brand-sub{font-size:calc(7.5px * var(--ui-scale));letter-spacing:.16em}
   .brand{gap:8px}
   .mark svg{width:24px;height:24px}
   .btn-ic{padding:8px 9px}
@@ -450,6 +482,22 @@ label.shot.add{cursor:pointer}
     </div>
     <div class="rim" id="gateRim"></div>
   </section>
+
+  <section class="panel"><div class="pad">
+    <div class="eyebrow">Накладна</div>
+    <div class="row">
+      <label class="lab">📷 Фото ТТН / видаткової накладної <span class="req">*</span></label>
+      <div class="inv-box" id="invBox">
+        <label class="btn-cam">📷 Сфотографувати накладну
+          <input type="file" accept="image/*" capture="environment" class="hidden" id="inv-photo" onchange="onInvoiceShot(this)">
+        </label>
+        <button type="button" class="btn-same" id="invSameBtn" onclick="openSameInvoice()">Та сама накладна</button>
+      </div>
+      <div class="inv-status" id="invStatus"></div>
+      <div class="inv-preview hidden" id="invPreview"><img alt="Накладна"><button type="button" class="x" onclick="clearInvoice()" title="Прибрати фото">✕</button></div>
+      <div class="hint">На знімку має бути видно номер документа. З однієї накладної кілька товарів — для наступного натисніть «Та сама накладна», нове фото не потрібне.</div>
+    </div>
+  </div></section>
 
   <section class="panel"><div class="pad">
     <div class="eyebrow">Приймання</div>
@@ -612,6 +660,33 @@ label.shot.add{cursor:pointer}
       <button class="act-warn" onclick="performReset()">Скинути</button>
     </div>
   </div>
+</div>
+
+<div id="mismatchModal" class="modal hidden">
+  <div class="sheet">
+    <h2>Дані не збігаються з накладною</h2>
+    <p>Перевірте введене. Якщо все правильно — поясніть чому і відправте.</p>
+    <table class="mm-table" id="mismatchTable"><thead><tr><th>Поле</th><th>Введено</th><th>У накладній</th></tr></thead><tbody></tbody></table>
+    <label class="lab" for="mismatchComment">Чому дані вірні <span class="req">*</span></label>
+    <textarea class="field" id="mismatchComment" placeholder="Напр.: решту довезуть завтра; у накладній помилка постачальника"></textarea>
+    <div class="acts" style="margin-top:14px">
+      <button class="act-no" onclick="mismatchFix()">Виправити</button>
+      <button class="act-go" id="mismatchConfirmBtn" onclick="confirmMismatch()">Дані вірні, відправити</button>
+    </div>
+  </div>
+</div>
+
+<div id="sameInvoiceModal" class="modal hidden">
+  <div class="sheet">
+    <h2>Та сама накладна</h2>
+    <p>Накладні, розпізнані сьогодні на цьому пристрої:</p>
+    <div id="sameInvoiceList"></div>
+    <div class="acts"><button class="act-no" onclick="closeModal('sameInvoiceModal')">Назад</button></div>
+  </div>
+</div>
+
+<div id="waitModal" class="modal hidden">
+  <div class="sheet"><div class="wait"><div class="spinner"></div><div id="waitText">Звіряю з накладною…</div><div class="hint">до 20 секунд; якщо не встигне — запис піде з позначкою «⏳ перевірка не виконана»</div></div></div>
 </div>
 
 <div id="sendModal" class="modal hidden">
@@ -1398,6 +1473,7 @@ label.shot.add{cursor:pointer}
             // чернетка і payload не змінились.
             syncSeg(el);
             renderGate();
+            if (typeof renderCpStrips === 'function') renderCpStrips();   // «❌ Відсутні» знімає вимогу фото документа
         }
 
         function resetForm() { document.getElementById('confirmationModal').classList.remove('hidden'); document.getElementById('confirmationModal').classList.add('flex'); }
@@ -1407,6 +1483,8 @@ label.shot.add{cursor:pointer}
              document.querySelectorAll('input, textarea').forEach(el => { if (el.id !== 'qcLoginPin') el.value = ''; });
              document.querySelectorAll('select').forEach(el => { el.value = ""; el.classList.remove('input-alert'); });
              photos.clear();
+             clearCpPhotos();
+             clearInvoice();
              closeModal('confirmationModal');
              const n = new Date(); n.setMinutes(n.getMinutes() - n.getTimezoneOffset());
              document.getElementById('inc-datetime').value = n.toISOString().slice(0,16);
@@ -1431,7 +1509,249 @@ label.shot.add{cursor:pointer}
                 (localStorage.getItem('qc_theme') === 'light') ? 'light' : 'dark';
         } catch (e) { document.documentElement.dataset.theme = 'dark'; }
 
-        function initiateSend() {
+        // ==========================================================
+        //  НАКЛАДНА: фото лише з камери → розпізнавання ШІ на сервері
+        //  (ключ лише там) → звірка перед відправкою.
+        //  Накладні дня лежать у localStorage: «Та сама накладна» бере вже
+        //  розпізнану без нового фото — для наступного товару з тієї ж ТТН.
+        // ==========================================================
+        const INVOICES_KEY = 'qc_invoices_today_v1';
+        const INVOICE_WAIT_MS = window.QC_INVOICE_WAIT_MS || 20000;   // скільки чекати при відправці
+        let invoice = { state: 'none' };    // none | recognizing | ready | failed
+        let invoicePromise = null;
+
+        function todayISO() { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+        function loadInvoices() {
+            try { const r = JSON.parse(localStorage.getItem(INVOICES_KEY) || 'null'); if (r && r.date === todayISO() && Array.isArray(r.list)) return r.list; } catch (e) { /* зіпсовано */ }
+            return [];
+        }
+        function rememberInvoice(entry) {
+            const list = loadInvoices().filter(x => x.id !== entry.id);
+            list.unshift(entry);
+            try { localStorage.setItem(INVOICES_KEY, JSON.stringify({ date: todayISO(), list: list.slice(0, 20) })); } catch (e) { /* не критично */ }
+            refreshSameBtn();
+        }
+        function refreshSameBtn() {
+            const n = loadInvoices().length;
+            const b = document.getElementById('invSameBtn');
+            if (b) b.textContent = 'Та сама накладна' + (n ? ' (' + n + ')' : '');
+        }
+        function invoiceEntry(id, data, photoLink) {
+            return { id: id, number: data['номер'] || '', date: data['дата'] || '', supplier: data['постачальник'] || '', photoLink: photoLink || '', at: Date.now(),
+                     lines: (data['рядки'] || []).map(l => ({ 'назва': l['назва'], 'кількість': l['кількість'], 'од_виміру': l['од_виміру'] })) };
+        }
+        function invoiceTitle(e) { return '№ ' + (e.number || '?') + ' від ' + (e.date || '?') + ', ' + (e.supplier || 'постачальник не розпізнаний'); }
+        function escapeHtml(v) { return String(v === null || v === undefined ? '' : v).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch])); }
+
+        function setInvoiceStatus(text, mood) {
+            const el = document.getElementById('invStatus');
+            el.textContent = text;
+            el.className = 'inv-status' + (mood ? ' ' + mood : '');
+            const box = document.getElementById('invBox');
+            box.classList.toggle('ok', invoice.state === 'ready');
+            box.classList.toggle('busy', invoice.state === 'recognizing');
+            box.classList.toggle('bad', invoice.state === 'failed');
+        }
+        function showInvoicePreview(photo) {
+            const p = document.getElementById('invPreview');
+            if (photo && photo.data) { p.querySelector('img').src = photo.data; p.classList.remove('hidden'); }
+            else { p.querySelector('img').removeAttribute('src'); p.classList.add('hidden'); }
+        }
+        // Підставляємо лише в порожні поля: якщо контролер уже щось увів, звірка покаже розбіжність
+        function applyInvoiceFields(entry) {
+            const sup = document.getElementById('inc-supplier'), num = document.getElementById('inc-doc-num');
+            if (!sup.value && entry.supplier) sup.value = entry.supplier;
+            if (!num.value && entry.number) num.value = entry.number;
+            saveDraft();
+        }
+
+        function onInvoiceShot(input) {
+            const file = input.files && input.files[0];
+            input.value = '';
+            if (!file) return;
+            if (!QC.auth.require()) return;
+            QC.snapshot(file, { kind: 'document', label: 'Накладна' }).then(photo => {
+                invoice = { state: 'recognizing', photo: photo };
+                showInvoicePreview(photo);
+                setInvoiceStatus('Розпізнаю накладну… Можна заповнювати решту форми.', 'busy');
+                invoicePromise = QC.request('recognizeInvoice', { photo: photo }, 90000).then(r => {
+                    if (invoice.photo !== photo) return r;            // тим часом зробили інше фото
+                    const entry = invoiceEntry(r.invoiceId, r.invoice || {}, r.photoLink);
+                    invoice = { state: 'ready', photo: photo, id: r.invoiceId, data: r.invoice || {}, photoLink: r.photoLink || '', entry: entry };
+                    rememberInvoice(entry);
+                    applyInvoiceFields(entry);
+                    setInvoiceStatus('✅ Накладна ' + invoiceTitle(entry) + ' · рядків: ' + entry.lines.length, 'ok');
+                    return r;
+                }).catch(err => {
+                    if (invoice.photo !== photo) return;
+                    invoice = { state: 'failed', photo: photo, error: (err && err.message) || 'збій' };
+                    setInvoiceStatus('⚠️ Не розпізнано: ' + invoice.error + '. Запис піде з позначкою «⏳ перевірка не виконана» — сервер перевірить пізніше.', 'bad');
+                });
+            }).catch(err => showToast((err && err.message) || 'Не вдалося обробити фото', true));
+        }
+        function clearInvoice() {
+            invoice = { state: 'none' }; invoicePromise = null;
+            showInvoicePreview(null);
+            setInvoiceStatus('Фото ще немає. Без нього запис не відправляється.', '');
+        }
+        function openSameInvoice() {
+            const list = loadInvoices();
+            if (!list.length) { showToast('Сьогодні на цьому пристрої ще не розпізнано жодної накладної', true); return; }
+            const box = document.getElementById('sameInvoiceList');
+            box.innerHTML = '';
+            list.forEach(e => {
+                const b = document.createElement('button'); b.type = 'button'; b.className = 'inv-pick';
+                b.innerHTML = '<b>' + escapeHtml(invoiceTitle(e)) + '</b><span>рядків: ' + e.lines.length + ' · ' + new Date(e.at).toLocaleTimeString('uk-UA', { hour: '2-digit', minute: '2-digit' }) + '</span>';
+                b.onclick = () => { pickInvoice(e); closeModal('sameInvoiceModal'); };
+                box.appendChild(b);
+            });
+            document.getElementById('sameInvoiceModal').classList.remove('hidden');
+            document.getElementById('sameInvoiceModal').classList.add('flex');
+        }
+        function pickInvoice(e) {
+            invoice = { state: 'ready', photo: null, id: e.id, data: { 'номер': e.number, 'дата': e.date, 'постачальник': e.supplier, 'рядки': e.lines }, photoLink: e.photoLink, entry: e };
+            invoicePromise = null;
+            showInvoicePreview(null);
+            applyInvoiceFields(e);
+            setInvoiceStatus('✅ Та сама накладна ' + invoiceTitle(e) + ' · рядків: ' + e.lines.length, 'ok');
+        }
+
+        // ==========================================================
+        //  ФОТО БІЛЯ КОНТРОЛЬНИХ ТОЧОК — лише з камери, до 3 на точку.
+        //  «Документи» (документ якості) і «Маркування» обов'язкові, знімаються
+        //  як документи (2000 px). Документ не вимагається, якщо обрано «❌ Відсутні».
+        // ==========================================================
+        const CP_PHOTO = {
+            transport:    { sel: 'check-transport',    label: 'Транспорт',       kind: 'photo' },
+            package:      { sel: 'check-package',      label: 'Пакування',       kind: 'photo' },
+            marking:      { sel: 'check-marking',      label: 'Маркування',      kind: 'document', required: true,
+                            hint: 'Маркування на упаковці сировини: номер партії виробника і дати мають читатися' },
+            docs:         { sel: 'check-docs',         label: 'Документ якості', kind: 'document', required: 'unlessFail',
+                            hint: 'Сертифікат / посвідчення якості, до 3 сторінок. Якщо документа немає — оберіть «❌ Відсутні»' },
+            organoleptic: { sel: 'check-organoleptic', label: 'Органолептика',   kind: 'photo' }
+        };
+        const CP_MAX = 3;
+        const cpPhotos = { transport: [], package: [], marking: [], docs: [], organoleptic: [] };
+
+        function buildCpStrips() {
+            Object.keys(CP_PHOTO).forEach(key => {
+                const conf = CP_PHOTO[key];
+                const cp = document.getElementById(conf.sel).closest('.cp');
+                const wrap = document.createElement('div');
+                wrap.className = 'cp-shots-wrap';
+                wrap.innerHTML = '<div class="cp-shots" data-cp="' + key + '"></div>' +
+                    '<div class="hint cp-hint" data-cp-hint="' + key + '">' + (conf.required ? '<span class="req">*</span> ' : '') + (conf.hint || 'Фото за потреби, до 3') + '</div>';
+                cp.appendChild(wrap);
+            });
+            renderCpStrips();
+        }
+        function renderCpStrips() {
+            Object.keys(CP_PHOTO).forEach(key => {
+                const box = document.querySelector('.cp-shots[data-cp="' + key + '"]');
+                if (!box) return;
+                let html = '';
+                cpPhotos[key].forEach((p, i) => {
+                    html += '<div class="shot"><img src="' + p.data + '" alt=""><button type="button" class="x" data-cp-remove="' + key + '" data-i="' + i + '" title="Видалити">✕</button></div>';
+                });
+                if (cpPhotos[key].length < CP_MAX) {
+                    html += '<label class="shot add' + (cpNeeded(key) ? ' need' : '') + '"><span class="plus">📷</span>' + (cpPhotos[key].length ? 'ще' : 'фото') +
+                        '<input type="file" accept="image/*" capture="environment" class="hidden" data-cp-input="' + key + '"></label>';
+                }
+                box.innerHTML = html;
+                const hint = document.querySelector('[data-cp-hint="' + key + '"]');
+                if (hint) hint.classList.toggle('done', cpPhotos[key].length > 0);
+            });
+        }
+        function cpNeeded(key) {
+            const conf = CP_PHOTO[key];
+            if (!conf.required) return false;
+            if (conf.required === 'unlessFail' && (document.getElementById(conf.sel).value || '').indexOf('❌') !== -1) return false;
+            return cpPhotos[key].length === 0;
+        }
+        function cpMissing() { return Object.keys(CP_PHOTO).filter(cpNeeded).map(k => CP_PHOTO[k].label.toLowerCase()); }
+        document.addEventListener('change', e => {
+            const t = e.target;
+            if (!(t.matches && t.matches('input[data-cp-input]'))) return;
+            const key = t.dataset.cpInput, file = t.files && t.files[0];
+            t.value = '';
+            if (!file) return;
+            if (!QC.auth.require()) return;
+            const conf = CP_PHOTO[key];
+            const label = conf.label + (conf.kind === 'document' ? ', стор. ' + (cpPhotos[key].length + 1) : '');
+            QC.snapshot(file, { kind: conf.kind, label: label }).then(photo => {
+                if (cpPhotos[key].length >= CP_MAX) { showToast('Максимум ' + CP_MAX + ' фото на точку', true); return; }
+                cpPhotos[key].push(photo); renderCpStrips(); showToast('Фото додано: ' + conf.label);
+            }).catch(err => showToast((err && err.message) || 'Не вдалося обробити фото', true));
+        });
+        document.addEventListener('click', e => {
+            const b = e.target.closest && e.target.closest('[data-cp-remove]');
+            if (b) { cpPhotos[b.dataset.cpRemove].splice(Number(b.dataset.i), 1); renderCpStrips(); }
+        });
+        function clearCpPhotos() { Object.keys(cpPhotos).forEach(k => { cpPhotos[k] = []; }); renderCpStrips(); }
+        function cpSummary() {
+            return Object.keys(CP_PHOTO).filter(k => cpPhotos[k].length).map(k => CP_PHOTO[k].label.toLowerCase() + ' ' + cpPhotos[k].length).join(', ') || 'немає';
+        }
+
+        // ==========================================================
+        //  ЗВІРКА З НАКЛАДНОЮ перед відправкою: до 20 с зі спінером. Довше,
+        //  збій чи офлайн — запис іде з «⏳ перевірка не виконана», сервер
+        //  довершить у черзі та надішле лист, якщо знайде розбіжності.
+        // ==========================================================
+        function showWait(text) { document.getElementById('waitText').textContent = text; const m = document.getElementById('waitModal'); m.classList.remove('hidden'); m.classList.add('flex'); }
+        function hideWait() { closeModal('waitModal'); }
+        function withDeadline(promise, ms, label) {
+            return new Promise((resolve, reject) => {
+                const t = setTimeout(() => reject(Object.assign(new Error(label || 'час вийшов'), { code: 'TIMEOUT' })), ms);
+                Promise.resolve(promise).then(v => { clearTimeout(t); resolve(v); }, e => { clearTimeout(t); reject(e); });
+            });
+        }
+        // null — контролер натиснув «Виправити»
+        async function runInvoiceCheck(fields) {
+            const started = Date.now();
+            if (invoice.state === 'recognizing' && invoicePromise) {
+                showWait('Чекаю розпізнавання накладної…');
+                try { await withDeadline(invoicePromise, INVOICE_WAIT_MS, 'розпізнавання триває довше 20 с'); }
+                catch (e) { hideWait(); return { status: 'pending', reason: e.code === 'TIMEOUT' ? 'розпізнавання не встигло' : (invoice.error || e.message) }; }
+            }
+            if (invoice.state !== 'ready') { hideWait(); return { status: 'pending', reason: invoice.error || 'накладну не розпізнано' }; }
+            const left = Math.max(3000, INVOICE_WAIT_MS - (Date.now() - started));
+            showWait('Звіряю з накладною ' + invoiceTitle(invoice.entry) + '…');
+            let res;
+            try {
+                res = await withDeadline(QC.request('checkAgainstInvoice', { invoiceId: invoice.id, supplier: fields.supplier, docNum: fields.docNum, product: fields.product, quantity: fields.quantity }, left), left, 'звірка триває довше 20 с');
+            } catch (e) {
+                hideWait();
+                return { status: 'pending', reason: e.code === 'TIMEOUT' ? 'звірка не встигла' : ((e && e.message) || 'збій звірки') };
+            }
+            hideWait();
+            if (res.ok) return { status: 'ok', lineIndex: res.lineIndex || 0 };
+            const comment = await askMismatch(res.mismatches || []);
+            if (comment === null) return null;
+            return { status: 'mismatch', lineIndex: res.lineIndex || 0, mismatches: res.mismatches || [], comment: comment };
+        }
+        let mismatchResolve = null;
+        function askMismatch(list) {
+            document.querySelector('#mismatchTable tbody').innerHTML = list.map(m =>
+                '<tr><td>' + escapeHtml(m.field) + '</td><td>' + escapeHtml(m.entered) + '</td><td>' + escapeHtml(m.invoice) + '</td></tr>').join('');
+            document.getElementById('mismatchComment').value = '';
+            const m = document.getElementById('mismatchModal'); m.classList.remove('hidden'); m.classList.add('flex');
+            return new Promise(resolve => { mismatchResolve = resolve; });
+        }
+        function mismatchFix() { closeModal('mismatchModal'); if (mismatchResolve) { const r = mismatchResolve; mismatchResolve = null; r(null); } }
+        function confirmMismatch() {
+            const c = document.getElementById('mismatchComment').value.trim();
+            if (!c) { showToast('Напишіть, чому дані вірні — без коментаря відправити не можна', true); return; }
+            closeModal('mismatchModal');
+            if (mismatchResolve) { const r = mismatchResolve; mismatchResolve = null; r(c); }
+        }
+        function invoiceCheckLabel(ch) {
+            if (!ch) return '⏳ не виконана';
+            if (ch.status === 'ok') return '✅ збігається' + (ch.lineIndex ? ' (рядок ' + ch.lineIndex + ')' : '');
+            if (ch.status === 'mismatch') return '⚠️ розбіжності: ' + ch.mismatches.map(m => m.field + ' — введено «' + m.entered + '», у накладній «' + m.invoice + '»').join('; ') + ' · коментар: ' + ch.comment;
+            return '⏳ не виконана' + (ch.reason ? ' (' + ch.reason + ')' : '');
+        }
+
+        async function initiateSend() {
             if (!QC.auth.require()) return;
             const emp = QC.auth.session().journalName;
             const supplier = document.getElementById('inc-supplier').value;
@@ -1461,7 +1781,10 @@ label.shot.add{cursor:pointer}
                     missing.push(lbl ? lbl.textContent.trim() : id);
                 }
             });
+            if (invoice.state === 'none') missing.push('Фото накладної');
             if (missing.length) { showToast('Не заповнено: ' + missing.join(', '), true); return; }
+            const noPhotos = cpMissing();
+            if (noPhotos.length) { showToast('Не вистачає фото: ' + noPhotos.join('; ') + ' — без них запис не відправляється', true); return; }
 
             // Логічні перевірки дат — раніше їх не було зовсім
             if (prodDate && expDate && new Date(expDate) <= new Date(prodDate)) {
@@ -1479,7 +1802,11 @@ label.shot.add{cursor:pointer}
             const marking = document.getElementById('check-marking').value;
             const docs = document.getElementById('check-docs').value;
             const organoleptic = document.getElementById('check-organoleptic').value;
-            
+
+            // Звірка з накладною: постачальник, № документа, товар (рядок підбирає ШІ), кількість
+            const invoiceCheck = await runInvoiceCheck({ supplier: supplier, docNum: docNum, product: product, quantity: document.getElementById('inc-qty').value });
+            if (invoiceCheck === null) return;      // «Виправити» — назад у форму
+
             let alerts = "";
             if(trans.includes('❌')) alerts += "\n🔴 ТРАНСПОРТ: Невідповідність";
             if(pack.includes('❌')) alerts += "\n🔴 ПАКУВАННЯ: Пошкоджене";
@@ -1510,7 +1837,8 @@ label.shot.add{cursor:pointer}
    • Документи: ${docs}
    • Органолептика: ${organoleptic}
 
-📷 Фото: ${photos.count} шт.
+📄 Накладна: ${invoice.state === 'ready' ? invoiceTitle(invoice.entry) : 'не розпізнана'} · перевірка: ${invoiceCheckLabel(invoiceCheck)}
+📷 Фото звіту: ${photos.count} шт. · точки: ${cpSummary()}
 
 💬 Коментар: ${document.getElementById('inc-comment').value}
 ${alerts}
@@ -1531,7 +1859,13 @@ ${alerts}
                 checkDocs: docs, checkOrganoleptic: organoleptic,
                 comment: document.getElementById('inc-comment').value,
                 report: report,
-                files: photos.files
+                files: photos.files,
+                // Накладна і фото точок (бекенд 3.1.0+): колонки U–AD, вкладення в лист, черга звірки
+                invoiceId: invoice.id || '',
+                invoicePhotoLink: invoice.photoLink || '',
+                invoicePhoto: (invoice.state !== 'ready' && invoice.photo) ? invoice.photo : null,   // не розпізнано тут — розпізнає сервер
+                invoiceCheck: invoiceCheck,
+                cpPhotos: { transport: cpPhotos.transport, package: cpPhotos.package, marking: cpPhotos.marking, docs: cpPhotos.docs, organoleptic: cpPhotos.organoleptic }
             };
 
             const size = QC.checkSize(pendingData);
@@ -1609,6 +1943,9 @@ ${alerts}
         const SEG_SELECTS = Array.from(document.querySelectorAll('select[data-seg]'));
         SEG_SELECTS.forEach(buildSegs);
         function syncAllSegs() { SEG_SELECTS.forEach(syncSeg); }
+        buildCpStrips();
+        clearInvoice();
+        refreshSameBtn();
 
         // Українське відмінювання: 1 точка / 2-4 точки / 5 точок,
         // з винятком для 11-14. Дрібниця, але «5 точки» одразу видно.

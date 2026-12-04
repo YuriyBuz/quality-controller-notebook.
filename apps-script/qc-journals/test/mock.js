@@ -120,7 +120,7 @@ function makeEnv(opts) {
     DriveApp: {
       getFolderById: id => {
         if (state.deniedFolders.has(id)) throw new Error('Access denied: DriveApp.');
-        return { createFile: blob => { const n = state.files.push({ folder: id, name: blob.getName(), type: blob.getContentType(), bytes: blob.getBytes() }); return { getUrl: () => 'https://drive.google.com/file/d/mockfile_' + n + '/view' }; } };
+        return { createFile: blob => { const n = state.files.push({ folder: id, name: blob.getName(), type: blob.getContentType(), bytes: blob.getBytes() }); return { getUrl: () => 'https://drive.google.com/file/d/mockfile_' + n + '/view', setTrashed: () => {} }; } };
       },
       getFileById: id => {
         let f = state.driveFiles[id];

@@ -509,6 +509,35 @@ function selfTest() {
     }
   });
 
+  // Drive: справжній запис, а не лише відкриття теки — саме на createFile
+  // падав сканер варок («Access denied: DriveApp»). Файл одразу в кошик.
+  SECTIONS.forEach(function (key) {
+    const id = all2[key].folder;
+    try {
+      const f = DriveApp.getFolderById(id).createFile(Utilities.newBlob('selfTest ' + now_(), 'text/plain', 'qc_selftest.txt'));
+      f.setTrashed(true);
+      Logger.log('Запис у теку %s: ✓ (файл створено і прибрано в кошик)', key);
+    } catch (error) {
+      Logger.log('Запис у теку %s: ✗ %s — перевірте scope drive у маніфесті і що розгортання оновлено після його додавання', key, error);
+    }
+  });
+
+  // ШІ і черга звірки — лише там, де є вхідний контроль
+  if (SECTIONS.indexOf('incoming') !== -1) {
+    if (!aiEnabled_()) {
+      Logger.log('ШІ: ✗ GEMINI_API_KEY не задано (⚙ Властивості скрипта) — накладні не розпізнаватимуться, черга звірки писатиме «⚠️ помилка ШІ»');
+    } else {
+      try {
+        const r = aiAsk_([{ text: 'Відповідай одним словом: OK' }]);
+        Logger.log('ШІ: ✓ модель %s відповіла «%s»', r.model, trimText_(r.text, 20));
+      } catch (error) {
+        Logger.log('ШІ: ✗ %s', error);
+      }
+    }
+    const triggers = ScriptApp.getProjectTriggers().filter(function (t) { return t.getHandlerFunction() === 'processIncomingQueue'; }).length;
+    Logger.log('Тригер черги звірки документів: %s', triggers ? '✓ встановлено' : '✗ немає — запустіть installTriggers()');
+  }
+
   const catalog = (typeof buildCatalog_ === 'function') ? buildCatalog_() : null;
   if (!catalog) {
     Logger.log('⚠ Catalog.gs не знайдено — довідники не працюватимуть');
