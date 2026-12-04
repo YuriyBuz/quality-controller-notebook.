@@ -148,16 +148,26 @@ function historyConfig_() {
     incoming: {
       sheet: 'Вхідний контроль', colEmp: 2,
       eventAt: function (row, written) { return eventTime_(row[1], written); },
-      map: function (row) {
+      // cols — індекси нових колонок за назвами (U–AD); у старих рядках їх немає
+      map: function (row, cols) {
+        const at = function (name) { const i = cols ? cols[name] : undefined; return i === undefined || row[i] === undefined ? '' : String(row[i] || ''); };
+        const photos = [row[17], at('Фото накладної'), at('Фото документа якості'), at('Фото маркування')]
+          .filter(Boolean).join(',').replace(/;\s*/g, ',');
+        let report = reportText_('Вхідний контроль', row, ['Час:1', 'Постачальник:3',
+            'Документ:4', 'Товар:5', 'Категорія:6', 'Партія:7', 'Кількість:8',
+            'Вироблено:9', 'Придатний до:10', 'Транспорт:11', 'Пакування:12',
+            'Маркування:13', 'Документи:14', 'Органолептика:15', 'Коментар:16']);
+        if (at('Перевірка з накладною')) report += 'Перевірка з накладною: ' + at('Перевірка з накладною') + '\n';
+        if (at('Звірка документів ШІ')) report += 'Звірка документів ШІ: ' + at('Звірка документів ШІ') + '\n';
+        if (at('Партія виробника (ШІ)')) report += 'Партія виробника (ШІ): ' + at('Партія виробника (ШІ)') + '\n';
         return {
           section: 'incoming', employee: row[2],
           status: statusFrom_(row, [11, 12, 13, 14, 15]),
           summary: row[5] + ' (' + row[3] + ')',
-          report: reportText_('Вхідний контроль', row, ['Час:1', 'Постачальник:3',
-            'Документ:4', 'Товар:5', 'Категорія:6', 'Партія:7', 'Кількість:8',
-            'Вироблено:9', 'Придатний до:10', 'Транспорт:11', 'Пакування:12',
-            'Маркування:13', 'Документи:14', 'Органолептика:15', 'Коментар:16']),
-          photo: row[17]
+          report: report,
+          photo: photos,
+          verify: at('Звірка документів ШІ'),
+          invoiceCheck: at('Перевірка з накладною')
         };
       }
     },
@@ -333,6 +343,8 @@ function handleGetData_(filters) {
     const lastRow = sheet.getLastRow();
     const values = sheet.getRange(firstRow, 1, lastRow - firstRow + 1,
       sheet.getLastColumn()).getValues();
+    const cols = {};
+    sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0].forEach(function (h, i) { cols[String(h).trim()] = i; });
 
     let taken = 0;
     let matched = 0;
@@ -351,7 +363,7 @@ function handleGetData_(filters) {
       matched++;
       if (taken >= HISTORY_PER_SECTION) continue;
 
-      const item = conf.map(row);
+      const item = conf.map(row, cols);
       item.ts = at.getTime();
       item.time = Utilities.formatDate(at, TIMEZONE, 'dd.MM.yyyy HH:mm:ss');
       item.written = Utilities.formatDate(written, TIMEZONE, 'dd.MM.yyyy HH:mm:ss');

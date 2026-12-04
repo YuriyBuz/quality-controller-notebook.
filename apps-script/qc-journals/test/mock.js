@@ -61,6 +61,9 @@ function makeEnv(opts) {
     deniedFolders: new Set(opts.deniedFolders || []),
     driveFiles: opts.driveFiles || {},          // id → { name, type, bytes } для DriveApp.getFileById
     lockOk: opts.lockOk === undefined ? true : opts.lockOk,
+    ai: opts.ai || null,                       // (url, params, n) → текст відповіді моделі | { code, body }
+    fetchCalls: [],
+    triggers: [],
   };
   const toBytes = v => Array.isArray(v) ? Buffer.from(v.map(b => b & 0xff)) : Buffer.from(String(v), 'utf8');
 
@@ -72,6 +75,7 @@ function makeEnv(opts) {
         if (fmt === 'dd.MM.yyyy HH:mm:ss') return `${pad(d.getDate())}.${pad(d.getMonth() + 1)}.${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
         if (fmt === 'yyyy-MM-dd_HH-mm') return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}_${pad(d.getHours())}-${pad(d.getMinutes())}`;
         if (fmt === 'yyyy-MM-dd') return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+        if (fmt === 'yyyyMMdd') return `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}`;
         return String(d);
       },
       getUuid: () => crypto.randomUUID(),
@@ -95,16 +99,33 @@ function makeEnv(opts) {
     PropertiesService: { getScriptProperties: () => ({
       getProperty: k => state.props.has(k) ? state.props.get(k) : null,
       setProperty: (k, v) => { state.props.set(k, v); },
+      deleteProperty: k => { state.props.delete(k); },
     }) },
+    UrlFetchApp: { fetch: (url, params) => {
+      state.fetchCalls.push({ url, params, body: params && params.payload ? JSON.parse(params.payload) : null });
+      if (!state.ai) throw new Error('UrlFetchApp: у тесті не задано відповідь ШІ (opts.ai)');
+      const r = state.ai(url, params, state.fetchCalls.length);
+      const code = (r && typeof r === 'object' && r.code) || 200;
+      const body = typeof r === 'string' ? JSON.stringify({ candidates: [{ content: { parts: [{ text: r }] } }] })
+                 : (r && r.body !== undefined ? r.body : JSON.stringify(r));
+      return { getResponseCode: () => code, getContentText: () => body };
+    } },
+    ScriptApp: {
+      getProjectTriggers: () => state.triggers.slice(),
+      deleteTrigger: t => { state.triggers = state.triggers.filter(x => x !== t); },
+      newTrigger: fn => ({ timeBased: () => ({ everyMinutes: n => ({ create: () => { const t = { getHandlerFunction: () => fn, minutes: n }; state.triggers.push(t); return t; } }) }) }),
+    },
     LockService: { getScriptLock: () => ({ tryLock: () => state.lockOk, releaseLock: () => {} }) },
     MailApp: { getRemainingDailyQuota: () => state.quota, sendEmail: p => { state.sent.push(p); state.quota -= p.to.split(',').length; } },
     DriveApp: {
       getFolderById: id => {
         if (state.deniedFolders.has(id)) throw new Error('Access denied: DriveApp.');
-        return { createFile: blob => { const n = state.files.push({ folder: id, name: blob.getName(), type: blob.getContentType() }); return { getUrl: () => 'https://drive.google.com/file/d/mock_' + n + '/view' }; } };
+        return { createFile: blob => { const n = state.files.push({ folder: id, name: blob.getName(), type: blob.getContentType(), bytes: blob.getBytes() }); return { getUrl: () => 'https://drive.google.com/file/d/mockfile_' + n + '/view' }; } };
       },
       getFileById: id => {
-        const f = state.driveFiles[id];
+        let f = state.driveFiles[id];
+        const m = String(id).match(/^mockfile_(\d+)$/);
+        if (!f && m && state.files[m[1] - 1]) f = state.files[m[1] - 1];
         if (!f) throw new Error('Access denied: DriveApp.');
         return { getName: () => f.name, getBlob: () => ({ getBytes: () => f.bytes, getContentType: () => f.type, getName: () => f.name }) };
       },
@@ -117,7 +138,7 @@ function makeEnv(opts) {
   };
   vm.createContext(sandbox);
 
-  for (const f of ['Util.gs', 'Auth.gs', 'Code.gs', 'Catalog.gs', 'History.gs']) {
+  for (const f of ['Util.gs', 'Auth.gs', 'Code.gs', 'Catalog.gs', 'History.gs', 'Ai.gs', 'Invoice.gs', 'Verify.gs']) {
     let src = fs.readFileSync(DIR + f, 'utf8');
     if (f === 'Util.gs') {
       if (opts.sections) src = src.replace(/^const SECTIONS = \[.*\];$/m, 'const SECTIONS = ' + JSON.stringify(opts.sections) + ';');
@@ -127,6 +148,7 @@ function makeEnv(opts) {
     vm.runInContext(src, sandbox, { filename: f });
   }
   sandbox.__state = state;
+  sandbox.__setAi = fn => { state.ai = fn; };
   sandbox.__post = payload => JSON.parse(sandbox.doPost({ postData: { contents: JSON.stringify(payload) } }).getContent());
   return sandbox;
 }

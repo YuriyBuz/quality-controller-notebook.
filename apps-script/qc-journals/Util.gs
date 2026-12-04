@@ -8,7 +8,7 @@
 //  рівно те, через що чотири розділи півроку працювали на старому коді.
 // =========================================================================
 
-const CODE_VERSION = '3.0.12';
+const CODE_VERSION = '3.1.0';
 const TIMEZONE = 'Europe/Kyiv';
 
 // Таблиця з журналами. Звертаємось за ID, а не через getActiveSpreadsheet():
@@ -241,7 +241,7 @@ function clearEmailCache() {
   Logger.log('Кеш адрес очищено. Наступний лист прочитає аркуш «%s» заново.', EMAIL_SHEET);
 }
 
-function sendMail_(subject, body, attachments, section, extraRecipients, senderLabel) {
+function sendMail_(subject, body, attachments, section, extraRecipients, senderLabel, htmlBody) {
   let targets = recipients_();
   if (extraRecipients) targets += ',' + extraRecipients;
 
@@ -265,7 +265,7 @@ function sendMail_(subject, body, attachments, section, extraRecipients, senderL
     return;
   }
 
-  if (body && /❌|🔴|⚠️|УВАГА|Невідповідність/.test(body) && subject.indexOf('⚠️') === -1) {
+  if (body && /❌|🔴|⚠️|УВАГА|Невідповідність/.test(body) && subject.indexOf('⚠️') === -1 && subject.indexOf('❌') === -1) {
     subject = '⚠️ УВАГА! ' + subject;
   }
 
@@ -276,6 +276,7 @@ function sendMail_(subject, body, attachments, section, extraRecipients, senderL
     name: 'QC ' + (senderLabel || 'Блокнот')
   };
   if (attachments && attachments.length) params.attachments = attachments;
+  if (htmlBody) params.htmlBody = htmlBody;      // таблиця накладної читається краще, ніж текст
 
   try {
     MailApp.sendEmail(params);
