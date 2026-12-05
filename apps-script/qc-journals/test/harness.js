@@ -22,7 +22,7 @@ const sandbox = {
   DriveApp: {}, Session: {}, ContentService: {}, UrlFetchApp: {}, ScriptApp: {},
 };
 vm.createContext(sandbox);
-for (const f of ['Util.gs', 'Auth.gs', 'Code.gs', 'Catalog.gs', 'History.gs', 'Ai.gs', 'Invoice.gs', 'Verify.gs']) {
+for (const f of ['Util.gs', 'Auth.gs', 'Code.gs', 'Catalog.gs', 'History.gs', 'Ai.gs', 'Invoice.gs', 'Verify.gs', 'Incoming.gs']) {
   vm.runInContext(fs.readFileSync(DIR + f, 'utf8'), sandbox, { filename: f });
 }
 module.exports = sandbox;

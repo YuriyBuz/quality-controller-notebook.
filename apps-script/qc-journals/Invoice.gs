@@ -32,7 +32,10 @@ function handleRecognizeInvoice_(data, session) {
   if (!blobs.length) throw fail_('BAD_PHOTO', 'Фото накладної не читається');
   const link = saveBlobs_(blobs, FOLDERS.INCOMING);
   const inv = recognizeInvoiceBlob_(blobs[0], { id: id, link: link, who: session.journalName, device: data.deviceId });
-  return { result: 'success', invoiceId: id, invoice: invoicePublic_(inv), photoLink: link, model: inv.model };
+  // Пропозиції для автозаповнення: наступний внутрішній номер партії сировини і сьогоднішня
+  // дата (для тари партією зазвичай пишуть дату приймання)
+  const suggest = { rawBatchNext: suggestRawBatch_(), today: Utilities.formatDate(new Date(), TIMEZONE, 'dd.MM.yyyy') };
+  return { result: 'success', invoiceId: id, invoice: invoicePublic_(inv), photoLink: link, model: inv.model, suggest: suggest };
 }
 
 function requireIncoming_() {
@@ -41,7 +44,8 @@ function requireIncoming_() {
   }
 }
 
-/** Спільне для дії та черги: ШІ → нормалізація → аркуш → кеш → лист. */
+/** Спільне для дії та черги: ШІ → нормалізація → аркуш → кеш. Листа тут немає:
+ *  з 3.2.0 про приймання йде один лист разом з усіма позиціями (Incoming.gs). */
 function recognizeInvoiceBlob_(blob, meta) {
   const ai = aiAsk_([{ text: promptInvoice_() }, aiImagePartFromBlob_(blob)], { json: true });
   if (ai.data && ai.data['помилка']) {
@@ -50,7 +54,6 @@ function recognizeInvoiceBlob_(blob, meta) {
   const inv = normalizeInvoice_(ai.data, meta, ai.model);
   writeInvoiceRows_(inv);
   cacheInvoice_(inv);
-  mailInvoice_(inv, blob);
   logEvent_('info', 'invoice.ok', {
     actor: meta.who, device: meta.device, section: 'incoming',
     details: inv.id + ' № ' + (inv['номер'] || '?') + ', ' + (inv['постачальник'] || '?') + ', рядків: ' + inv['рядки'].length + ', модель ' + ai.model
@@ -143,38 +146,6 @@ function loadInvoice_(id) {
 // ---------- лист на накладну ----------
 function fmtNum_(v) { return v === null || v === undefined || v === '' ? '—' : String(v); }
 function esc_(s) { return String(s === null || s === undefined ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
-
-function invoiceSubject_(inv) {
-  return 'Накладна № ' + (inv['номер'] || '?') + ' від ' + (inv['дата'] || '?') + ', ' + (inv['постачальник'] || 'постачальник не розпізнаний');
-}
-
-function mailInvoice_(inv, blob) {
-  const headRows = [['Тип документа', inv['тип_документа']], ['№ документа', inv['номер']], ['Дата', inv['дата']],
-    ['Постачальник', inv['постачальник']], ['ЄДРПОУ', inv['єдрпоу_постачальника']], ['Покупець', inv['покупець']],
-    ['№ ТТН', inv['номер_ттн']], ['Авто / водій', inv['авто_водій']], ['Розпізнав', inv.controller + ', ' + inv.recognizedAt], ['Модель ШІ', inv.model]];
-  const cols = ['№', 'Товар', 'Код', 'Од.', 'К-сть', 'Ціна без ПДВ', 'Сума без ПДВ', 'ПДВ', 'Сума ПДВ', 'Сума з ПДВ'];
-  const lineCells = function (l) {
-    return [l['номер_рядка'], l['назва'], l['код_артикул'], l['од_виміру'], l['кількість'], l['ціна_без_пдв'], l['сума_без_пдв'], l['ставка_пдв'], l['сума_пдв'], l['сума_з_пдв']].map(fmtNum_);
-  };
-  let text = 'Розпізнані дані накладної (ШІ, перевірте за фото у вкладенні)\n\n';
-  headRows.forEach(function (r) { text += r[0] + ': ' + fmtNum_(r[1]) + '\n'; });
-  text += '\nРядки:\n';
-  inv['рядки'].forEach(function (l) { text += '  ' + lineCells(l).join(' | ') + '\n'; });
-  if (!inv['рядки'].length) text += '  (рядків не розпізнано)\n';
-  text += '\nРазом без ПДВ: ' + fmtNum_(inv['разом_без_пдв']) + '\nПДВ: ' + fmtNum_(inv['пдв']) + '\nРазом з ПДВ: ' + fmtNum_(inv['разом_з_пдв']) + '\n';
-  if (inv.photoLink) text += '\nФото в Drive: ' + inv.photoLink + '\nID: ' + inv.id + '\n';
-
-  let html = '<div style="font-family:Arial,sans-serif;font-size:14px"><p>Розпізнані дані накладної (ШІ, перевірте за фото у вкладенні)</p><table cellpadding="4" style="border-collapse:collapse">';
-  headRows.forEach(function (r) { html += '<tr><td style="color:#64748b">' + esc_(r[0]) + '</td><td><b>' + esc_(fmtNum_(r[1])) + '</b></td></tr>'; });
-  html += '</table><br><table cellpadding="4" border="1" style="border-collapse:collapse;border-color:#cbd5e1"><tr>' +
-    cols.map(function (c) { return '<th style="background:#e0f2f1">' + esc_(c) + '</th>'; }).join('') + '</tr>';
-  inv['рядки'].forEach(function (l) { html += '<tr>' + lineCells(l).map(function (c) { return '<td>' + esc_(c) + '</td>'; }).join('') + '</tr>'; });
-  if (!inv['рядки'].length) html += '<tr><td colspan="10">(рядків не розпізнано)</td></tr>';
-  html += '</table><p>Разом без ПДВ: <b>' + esc_(fmtNum_(inv['разом_без_пдв'])) + '</b> · ПДВ: <b>' + esc_(fmtNum_(inv['пдв'])) + '</b> · Разом з ПДВ: <b>' + esc_(fmtNum_(inv['разом_з_пдв'])) + '</b></p>' +
-    (inv.photoLink ? '<p><a href="' + esc_(inv.photoLink) + '">Фото в Drive</a> · ID ' + esc_(inv.id) + '</p>' : '') + '</div>';
-
-  sendMail_(invoiceSubject_(inv), text, blob ? [blob] : [], 'incoming', '', 'Накладні', html);
-}
 
 // ---------- дія checkAgainstInvoice ----------
 function handleCheckAgainstInvoice_(data) {

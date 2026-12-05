@@ -8,7 +8,7 @@
 //  рівно те, через що чотири розділи півроку працювали на старому коді.
 // =========================================================================
 
-const CODE_VERSION = '3.1.2';
+const CODE_VERSION = '3.2.0';
 const TIMEZONE = 'Europe/Kyiv';
 
 // Таблиця з журналами. Звертаємось за ID, а не через getActiveSpreadsheet():
@@ -118,7 +118,7 @@ function logEvent_(kind, event, fields) {
       now_(), kind, event,
       trimText_(entry.actor, 120), trimText_(entry.device, 80),
       trimText_(entry.section, 40), trimText_(entry.details, EVENT_TEXT_LIMIT),
-      CODE_VERSION
+      "'" + CODE_VERSION          // апостроф: інакше «3.1.2» таблиця читає як дату 03.01.2002
     ]);
   } catch (error) {
     // Якщо не пишеться навіть журнал — лишається Cloud Logging
@@ -251,7 +251,7 @@ function sendMail_(subject, body, attachments, section, extraRecipients, senderL
 
   if (list.length === 0) {
     logEvent_('error', 'mail.noRecipients', { section: section, details: subject });
-    return;
+    return false;
   }
 
   // Квота перевіряється ПЕРЕД кожним листом, а не раз на добу: вона
@@ -262,7 +262,7 @@ function sendMail_(subject, body, attachments, section, extraRecipients, senderL
       section: section,
       details: 'лишилось адресатів: ' + remaining + ', потрібно ' + list.length + '. Тема: ' + subject
     });
-    return;
+    return false;
   }
 
   if (body && /❌|🔴|⚠️|УВАГА|Невідповідність/.test(body) && subject.indexOf('⚠️') === -1 && subject.indexOf('❌') === -1) {
@@ -280,8 +280,10 @@ function sendMail_(subject, body, attachments, section, extraRecipients, senderL
 
   try {
     MailApp.sendEmail(params);
+    return true;
   } catch (error) {
     logEvent_('error', 'mail.sendFailed', { section: section, details: subject + ': ' + error });
+    return false;
   }
 }
 

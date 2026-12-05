@@ -68,9 +68,17 @@ function doPost(e) {
       const session = requirePermission_(data, 'writeJournal');
       return json(handleRecognizeInvoice_(data, session));
     }
-    if (data.action === 'checkAgainstInvoice') {
+    if (data.action === 'checkAgainstInvoice') {      // сторінка до 3.2
       requireSession_(data);
       return json(handleCheckAgainstInvoice_(data));
+    }
+    if (data.action === 'matchInvoiceLines') {
+      requireSession_(data);
+      return json(handleMatchInvoiceLines_(data));
+    }
+    if (data.action === 'checkPosition') {
+      const session = requirePermission_(data, 'writeJournal');
+      return json(handleCheckPosition_(data, session));
     }
 
     return json(writeJournal_(data));
@@ -126,30 +134,19 @@ function journals_() {
                 d.quantity, d.prodDate, d.expDate, d.checkTransport, d.checkPackage,
                 d.checkMarking, d.checkDocs, d.checkOrganoleptic, d.comment, photos];
       },
-      // Нові дані — лише праворуч від recordId/emp_id, за назвами колонок (U–AD):
+      // Нові дані — лише праворуч від recordId/emp_id, за назвами колонок (U–AG):
       //   «Фото накладної», «Фото документа якості», «Фото маркування» — посилання через «; »
       //   «Фото контрольних точок» — «Транспорт: посилання» для решти точок
       //   «ID накладної» — з аркуша «Накладні ШІ»
-      //   «Перевірка з накладною» — ✅ / ⚠️ розбіжності + коментар контролера / ⏳ не виконана
-      //   «Звірка документів ШІ», «Партія виробника (ШІ)», «Дата виробництва (ШІ)», «Придатний до (ШІ)» — заповнює черга (Verify.gs)
-      // A–T не чіпаються. Усі знімки йдуть і вкладеннями в лист про запис.
+      //   «Перевірка з накладною» — ✅ (рядок N) / ⚠️ розбіжності / ⏳ не виконана
+      //   «Звірка документів ШІ», «Партія виробника (ШІ)», «Дата виробництва (ШІ)», «Придатний до (ШІ)»
+      //   «ID приймання» — спільний для всіх позицій однієї накладної
+      //   «Правки контролера» — «поле: ШІ «було» → «стало»»
+      //   «Лист» — ✅ надіслано / ⏳ після звірки ШІ (один лист на приймання)
+      // A–T не чіпаються. Запис робить writeIncoming_ (Incoming.gs): рядок на позицію.
       extra: ['Фото накладної', 'Фото документа якості', 'Фото маркування', 'Фото контрольних точок', 'ID накладної',
-              'Перевірка з накладною', 'Звірка документів ШІ', 'Партія виробника (ШІ)', 'Дата виробництва (ШІ)', 'Придатний до (ШІ)'],
-      extraRow: function (d, ctx) {
-        const cp = d.cpPhotos || {};
-        const docs = ctx.savePhotos(cp.docs, 'Docs');
-        const marking = ctx.savePhotos(cp.marking, 'Marking');
-        const others = ['transport', 'package', 'organoleptic'].map(function (k) {
-          return cp[k] && cp[k].length ? CP_LABELS[k] + ': ' + ctx.savePhotos(cp[k], 'CP_' + k) : '';
-        }).filter(Boolean).join('\n');
-        // Накладну зазвичай уже розпізнано (є посилання); якщо пристрій був офлайн —
-        // фото приходить у записі, зберігаємо його, а розпізнає черга.
-        let invoicePhoto = String(d.invoicePhotoLink || '');
-        if (!invoicePhoto && d.invoicePhoto && d.invoicePhoto.data) invoicePhoto = ctx.savePhotos([d.invoicePhoto], 'Invoice');
-        const docsMissing = String(d.checkDocs || '').indexOf('❌') !== -1 && !docs;
-        return [invoicePhoto, docs, marking, others, String(d.invoiceId || ''), formatInvoiceCheck_(d.invoiceCheck),
-                docsMissing ? '❌ документ якості відсутній' : '⏳ в черзі', '', '', ''];
-      }
+              'Перевірка з накладною', 'Звірка документів ШІ', 'Партія виробника (ШІ)', 'Дата виробництва (ШІ)', 'Придатний до (ШІ)',
+              'ID приймання', 'Правки контролера', 'Лист']
     },
 
     checklist: {
@@ -317,7 +314,6 @@ function isoToDotted_(value) {
 //  ЗАПИС
 // =========================================================================
 const TYPE_ALIASES = { hvo: 'hvo_control', sauce: 'sauce_boiling' };
-const CP_LABELS = { transport: 'Транспорт', package: 'Пакування', marking: 'Маркування', docs: 'Документи', organoleptic: 'Органолептика' };
 
 function writeJournal_(data) {
   const type = String(data.type || '').trim();
@@ -338,6 +334,9 @@ function writeJournal_(data) {
   }
 
   const session = requirePermission_(data, 'writeJournal');
+
+  // Вхідний контроль: приймання з кількома позиціями і одним листом (Incoming.gs)
+  if (key === 'incoming') return writeIncoming_(data, session);
 
   const lock = LockService.getScriptLock();
   // Результат перевіряємо: у старій версії tryLock викликався без перевірки,

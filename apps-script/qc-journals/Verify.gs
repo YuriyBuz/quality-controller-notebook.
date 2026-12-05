@@ -1,21 +1,29 @@
 // =========================================================================
 //  ЧЕРГА ЗВІРКИ ДОКУМЕНТІВ ШІ — тригер за часом, кожні 5 хв
 //
-//  Контролер не чекає: запис лягає з «⏳ в черзі» у колонці «Звірка
-//  документів ШІ», а цей прохід читає фото документа якості й маркування,
-//  звіряє їх між собою, з рядком накладної і з тим, що ввів контролер.
-//  Той самий прохід закриває хвости форми: розпізнає накладну, яку не вдалося
-//  розпізнати на пристрої (офлайн), і виконує «⏳ перевірку з накладною».
+//  Зазвичай сторінка вже перевірила документи кожної позиції (checkPosition),
+//  і лист про приймання пішов одразу. Сюди потрапляє те, що на пристрої не
+//  встигло: офлайн, збій ШІ, стара сторінка. Прохід:
+//   1. розпізнає накладну з фото в Drive (одна на все приймання);
+//   2. виконує «⏳ перевірку з накладною»;
+//   3. звіряє документ якості ↔ маркування ↔ накладну ↔ поля контролера;
+//   4. коли всі позиції приймання готові (або минуло 90 хв, або ключа ШІ
+//      немає) — надсилає ОДИН лист про приймання і пише «✅ надіслано».
+//  Окремих листів про розбіжності більше немає: усе в листі про приймання.
 //
-//  Установка: один раз запустити installTriggers() з редактора Apps Script
-//  (під тим акаунтом, що розгортає). Повторний запуск не плодить тригерів.
+//  Блокування: НЕ ScriptLock на весь прохід — він тримав би записи всіх
+//  сторінок акаунта по кілька хвилин, поки ШІ думає. Від двох одночасних
+//  проходів береже позначка QUEUE_BUSY_UNTIL у властивостях скрипта.
+//
+//  Установка: один раз запустити installTriggers() з редактора Apps Script.
 // =========================================================================
 
 const VERIFY_EVERY_MIN = 5;
-const VERIFY_MAX_ROWS = 5;            // записів за прохід — щоб укластися в ліміт часу
+const VERIFY_MAX_ROWS = 5;            // записів з ШІ за прохід — щоб укластися в ліміт часу
 const VERIFY_BUDGET_MS = 240000;      // 4 хв із 6 дозволених
 const VERIFY_MAX_ATTEMPTS = 3;
 const VERIFY_LOOKBACK_ROWS = 400;     // дивимось лише хвіст аркуша
+const QUEUE_BUSY_MS = 330000;
 const SCANNER_ERRORS_SHEET = 'Помилки сканера';
 const SCANNER_ERRORS_HEADERS = ['Час', 'Джерело', 'Варник', '№ Завдання', 'Сторона', 'Повідомлення'];
 
@@ -24,7 +32,8 @@ const COL = {   // назви колонок аркуша «Вхідний ко�
   quantity: 'Кількість', prodDate: 'Вироблено', expDate: 'Придатний до', checkDocs: 'Документи', recordId: 'recordId',
   invoicePhoto: 'Фото накладної', docsPhoto: 'Фото документа якості', markingPhoto: 'Фото маркування',
   invoiceId: 'ID накладної', invoiceCheck: 'Перевірка з накладною', verify: 'Звірка документів ШІ',
-  aiBatch: 'Партія виробника (ШІ)', aiProd: 'Дата виробництва (ШІ)', aiExp: 'Придатний до (ШІ)'
+  aiBatch: 'Партія виробника (ШІ)', aiProd: 'Дата виробництва (ШІ)', aiExp: 'Придатний до (ШІ)',
+  acceptId: 'ID приймання', mail: 'Лист'
 };
 
 function installTriggers() {
@@ -45,6 +54,12 @@ function attemptOf_(text) {
 }
 function isFinal_(text) { return /\(3\/3\)|не вдалося|не читається|немає фото/.test(String(text || '')); }
 
+/** Значення клітинки як 'yyyy-mm-dd' (таблиця віддає дати об'єктами Date). */
+function cellIso_(v) {
+  if (v instanceof Date) return Utilities.formatDate(v, TIMEZONE, 'yyyy-MM-dd');
+  return String(v === null || v === undefined ? '' : v).trim();
+}
+
 /** Що треба зробити з рядком. null — нічого. */
 function rowNeeds_(row, c) {
   const inv = String(row[c.invoiceId] || '').trim();
@@ -57,41 +72,53 @@ function rowNeeds_(row, c) {
   return (needs.invoice || needs.check || needs.docs) ? needs : null;
 }
 
+function readIncomingTail_() {
+  const sheet = dataSpreadsheet_().getSheetByName(INCOMING_SHEET);
+  if (!sheet || sheet.getLastRow() < 2) return null;
+  const lastCol = sheet.getLastColumn();
+  const headers = sheet.getRange(1, 1, 1, lastCol).getValues()[0].map(function (h) { return String(h).trim(); });
+  const c = {};
+  Object.keys(COL).forEach(function (k) { c[k] = headers.indexOf(COL[k]); });
+  if (c.verify === -1 || c.invoiceCheck === -1) return null;     // старий аркуш без нових колонок
+  const last = sheet.getLastRow();
+  const first = Math.max(2, last - VERIFY_LOOKBACK_ROWS + 1);
+  const values = sheet.getRange(first, 1, last - first + 1, lastCol).getValues();
+  const h = {};
+  headers.forEach(function (name, i) { if (name && h[name] === undefined) h[name] = i; });
+  return { sheet: sheet, c: c, h: h, first: first, values: values };
+}
+
 function processIncomingQueue() {
   if (SECTIONS.indexOf('incoming') === -1) return;
-  // Без ключа ШІ не чіпаємо черги взагалі: інакше кожен запис за 15 хв
-  // вичерпав би 3 спроби і лишився «не перевірено». Записи чекають з «⏳».
-  if (!aiEnabled_()) return;
-  const lock = LockService.getScriptLock();
-  if (!lock.tryLock(5000)) return;                  // попередній прохід ще працює
+  const props = PropertiesService.getScriptProperties();
+  if (parseInt(props.getProperty('QUEUE_BUSY_UNTIL') || '0', 10) > Date.now()) return;   // попередній прохід ще працює
+  props.setProperty('QUEUE_BUSY_UNTIL', String(Date.now() + QUEUE_BUSY_MS));
   const started = Date.now();
   try {
-    const sheet = dataSpreadsheet_().getSheetByName('Вхідний контроль');
-    if (!sheet || sheet.getLastRow() < 2) return;
-    const lastCol = sheet.getLastColumn();
-    const headers = sheet.getRange(1, 1, 1, lastCol).getValues()[0].map(function (h) { return String(h).trim(); });
-    const c = {};
-    Object.keys(COL).forEach(function (k) { c[k] = headers.indexOf(COL[k]); });
-    if (c.verify === -1 || c.invoiceCheck === -1) return;   // старих записів без нових колонок не чіпаємо
-
-    const last = sheet.getLastRow();
-    const first = Math.max(2, last - VERIFY_LOOKBACK_ROWS + 1);
-    const values = sheet.getRange(first, 1, last - first + 1, lastCol).getValues();
-    let done = 0;
-    for (let i = values.length - 1; i >= 0 && done < VERIFY_MAX_ROWS; i--) {
-      if (Date.now() - started > VERIFY_BUDGET_MS) break;
-      const needs = rowNeeds_(values[i], c);
-      if (!needs) continue;
-      processIncomingRow_(sheet, first + i, values[i], c, needs);
-      done++;
+    const t = readIncomingTail_();
+    if (!t) return;
+    // Без ключа ШІ звірку не чіпаємо (записи чекають з «⏳», спроби не витрачаються)
+    if (aiEnabled_()) {
+      let done = 0;
+      for (let i = t.values.length - 1; i >= 0 && done < VERIFY_MAX_ROWS; i--) {
+        if (Date.now() - started > VERIFY_BUDGET_MS) break;
+        const needs = rowNeeds_(t.values[i], t.c);
+        if (!needs) continue;
+        processIncomingRow_(t, i, needs);
+        done++;
+      }
     }
+    sendDeferredMails_(t);
   } finally {
-    lock.releaseLock();
+    props.deleteProperty('QUEUE_BUSY_UNTIL');
   }
 }
 
-function setCell_(sheet, rowIndex, colIdx, value) {
-  if (colIdx >= 0) sheet.getRange(rowIndex, colIdx + 1).setValue(sheetText_(value));
+/** Пише клітинку і в аркуш, і в прочитаний масив — щоб далі в проході бачити нове значення. */
+function setCellT_(t, i, colIdx, value) {
+  if (colIdx < 0) return;
+  t.sheet.getRange(t.first + i, colIdx + 1).setValue(sheetText_(value));
+  t.values[i][colIdx] = value;
 }
 
 function scannerError_(who, ref, stage, message) {
@@ -101,34 +128,38 @@ function scannerError_(who, ref, stage, message) {
   } catch (e) { console.error('scannerError_: ' + e); }
 }
 
-function processIncomingRow_(sheet, rowIndex, row, c, needs) {
+function processIncomingRow_(t, i, needs) {
+  const c = t.c, row = t.values[i];
   const who = String(row[c.controller] || '');
   const ref = String(row[c.docNum] || '') + ' / ' + String(row[c.recordId] || '');
-  const rec = { supplier: row[c.supplier], docNum: row[c.docNum], product: row[c.product], quantity: row[c.quantity],
-                prodDate: row[c.prodDate], expDate: row[c.expDate], batch: row[c.batch], controller: who, written: row[0] };
+  const rec = { supplier: row[c.supplier], docNum: row[c.docNum], product: row[c.product], quantity: row[c.quantity] };
   let invoiceId = String(row[c.invoiceId] || '').trim();
   let z = String(row[c.invoiceCheck] || '').trim();
 
-  // 1. Накладну не розпізнали на пристрої — розпізнаємо з фото в Drive
+  // 1. Накладну не розпізнали на пристрої — розпізнаємо з фото в Drive і ставимо
+  //    ID усім рядкам того самого приймання (одна накладна — одне розпізнавання)
   if (needs.invoice) {
+    const photo = splitLinks_(row[c.invoicePhoto])[0];
     try {
-      const blob = driveBlob_(splitLinks_(row[c.invoicePhoto])[0]);
-      const id = invoiceId_();
-      const inv = recognizeInvoiceBlob_(blob, { id: id, link: splitLinks_(row[c.invoicePhoto])[0], who: who });
+      const inv = recognizeInvoiceBlob_(driveBlob_(photo), { id: invoiceId_(), link: photo, who: who });
       invoiceId = inv.id;
-      setCell_(sheet, rowIndex, c.invoiceId, invoiceId);
+      const acc = c.acceptId >= 0 ? String(row[c.acceptId] || '') : '';
+      t.values.forEach(function (r, j) {
+        const same = j === i || (acc && String(r[c.acceptId] || '') === acc) || (!acc && splitLinks_(r[c.invoicePhoto])[0] === photo);
+        if (same && !String(r[c.invoiceId] || '').trim()) setCellT_(t, j, c.invoiceId, invoiceId);
+      });
     } catch (e) {
       const n = attemptOf_(z) + 1;
       z = n >= VERIFY_MAX_ATTEMPTS ? '⚠️ не перевірено (3/3): накладну не розпізнано: ' + e.message
                                    : '⏳ не виконана (спроба ' + n + '/3: ' + e.message + ')';
-      setCell_(sheet, rowIndex, c.invoiceCheck, z);
+      setCellT_(t, i, c.invoiceCheck, z);
       scannerError_(who, ref, 'накладна', e.message);
       logEvent_('error', 'verify.invoiceFailed', { actor: who, section: 'incoming', details: ref + ': ' + e.message });
       return;
     }
   }
 
-  // 2. Перевірка з накладною, яку форма не встигла зробити
+  // 2. Перевірка з накладною, яку пристрій не зробив: рядок підбирає ШІ
   let lineIndex = parseInt((z.match(/рядок (\d+)/) || [])[1], 10) || 0;
   if (needs.check && invoiceId) {
     try {
@@ -136,13 +167,10 @@ function processIncomingRow_(sheet, rowIndex, row, c, needs) {
       if (!inv) throw new Error('накладну ' + invoiceId + ' не знайдено в аркуші');
       const res = checkRecordAgainstInvoice_(inv, rec);
       lineIndex = res.lineIndex;
-      const text = formatInvoiceCheck_({ status: res.ok ? 'ok' : 'mismatch', mismatches: res.mismatches, lineIndex: res.lineIndex });
-      setCell_(sheet, rowIndex, c.invoiceCheck, text + ' · сервер');
-      if (!res.ok) mailInvoiceMismatch_(rec, inv, res, splitLinks_(row[c.invoicePhoto]));
+      setCellT_(t, i, c.invoiceCheck, formatInvoiceCheck_({ status: res.ok ? 'ok' : 'mismatch', mismatches: res.mismatches, lineIndex: res.lineIndex }) + ' · сервер');
     } catch (e) {
       const n = attemptOf_(z) + 1;
-      z = n >= VERIFY_MAX_ATTEMPTS ? '⚠️ не перевірено (3/3): ' + e.message : '⏳ не виконана (спроба ' + n + '/3: ' + e.message + ')';
-      setCell_(sheet, rowIndex, c.invoiceCheck, z);
+      setCellT_(t, i, c.invoiceCheck, n >= VERIFY_MAX_ATTEMPTS ? '⚠️ не перевірено (3/3): ' + e.message : '⏳ не виконана (спроба ' + n + '/3: ' + e.message + ')');
       scannerError_(who, ref, 'звірка з накладною', e.message);
       logEvent_('error', 'verify.checkFailed', { actor: who, section: 'incoming', details: ref + ': ' + e.message });
     }
@@ -153,11 +181,9 @@ function processIncomingRow_(sheet, rowIndex, row, c, needs) {
   const aa = String(row[c.verify] || '');
   const docLinks = splitLinks_(row[c.docsPhoto]);
   const markLinks = splitLinks_(row[c.markingPhoto]);
-  if (!docLinks.length) {
-    setCell_(sheet, rowIndex, c.verify, String(row[c.checkDocs] || '').indexOf('❌') !== -1 ? '❌ документ якості відсутній' : '⚠️ немає фото документа якості');
-    return;
-  }
-  if (!markLinks.length) { setCell_(sheet, rowIndex, c.verify, '⚠️ немає фото маркування'); return; }
+  const docsAbsent = !docLinks.length && String(row[c.checkDocs] || '').indexOf('❌') !== -1;
+  if (!docLinks.length && !docsAbsent) { setCellT_(t, i, c.verify, '⚠️ немає фото документа якості'); return; }
+  if (!markLinks.length) { setCellT_(t, i, c.verify, docsAbsent ? '❌ документ якості відсутній' : '⚠️ немає фото маркування'); return; }
   try {
     const inv = invoiceId ? loadInvoice_(invoiceId) : null;
     let line = null;
@@ -165,115 +191,200 @@ function processIncomingRow_(sheet, rowIndex, row, c, needs) {
       if (!lineIndex) { const m = matchInvoiceLine_(inv, String(rec.product || ''), String(rec.quantity || '')); lineIndex = m.index; }
       line = lineIndex ? inv['рядки'][lineIndex - 1] : null;
     }
-    const docBlobs = docLinks.slice(0, 3).map(driveBlob_);
-    const markBlobs = markLinks.slice(0, 3).map(driveBlob_);
-    const parts = [{ text: promptDocsCheck_({ docPages: docBlobs.length, markingPhotos: markBlobs.length, product: String(rec.product || ''), invoiceLine: line }) }]
+    const docBlobs = docLinks.slice(0, 3).map(driveBlob_).filter(Boolean);
+    const markBlobs = markLinks.slice(0, 3).map(driveBlob_).filter(Boolean);
+    const product = String(rec.product || '');
+    const parts = [{ text: promptPositionDocs_({ docPages: docBlobs.length, markingPhotos: markBlobs.length, product: product, invoiceLine: lineForAi_(line) }) }]
       .concat(docBlobs.map(aiImagePartFromBlob_)).concat(markBlobs.map(aiImagePartFromBlob_));
     const ai = aiAsk_(parts, { json: true });
-    const r = evaluateDocsCheck_(ai.data, { line: line, entered: rec });
+    const r = evaluateDocsCheck_(ai.data, { line: line, product: product, docPages: docBlobs.length, markingPhotos: markBlobs.length, docsAbsent: docsAbsent,
+      entered: { prodDate: cellIso_(row[c.prodDate]), expDate: cellIso_(row[c.expDate]) } });
     if (r.unreadable) {
-      setCell_(sheet, rowIndex, c.verify, '⚠️ помилка ШІ: не вдалося прочитати фото (' + r.unreadable + ')');
+      setCellT_(t, i, c.verify, '⚠️ помилка ШІ: не вдалося прочитати фото (' + r.unreadable + ')');
       scannerError_(who, ref, 'звірка документів', 'фото не читається: ' + r.unreadable);
       return;
     }
-    setCell_(sheet, rowIndex, c.verify, r.ok ? '✅ Збігається' : '❌ ' + r.mismatches.map(fmtMismatch_).join('; '));
-    setCell_(sheet, rowIndex, c.aiBatch, r.batch || '');
-    setCell_(sheet, rowIndex, c.aiProd, r.prodDate || '');
-    setCell_(sheet, rowIndex, c.aiExp, r.expDate || '');
-    logEvent_('info', r.ok ? 'verify.ok' : 'verify.mismatch', { actor: who, section: 'incoming', details: ref + (r.ok ? '' : ': ' + r.mismatches.map(fmtMismatch_).join('; ')) + ' · ' + ai.model });
-    if (!r.ok) {
-      const invBlobs = splitLinks_(row[c.invoicePhoto]).slice(0, 1).map(driveBlob_);
-      mailDocsMismatch_(rec, r, invBlobs.concat(docBlobs).concat(markBlobs));
-    }
+    const text = docsCheckText_(r, docsAbsent);
+    setCellT_(t, i, c.verify, text);
+    setCellT_(t, i, c.aiBatch, r.batch || '');
+    setCellT_(t, i, c.aiProd, r.prodDate || '');
+    setCellT_(t, i, c.aiExp, r.expDate || '');
+    logEvent_('info', r.status === 'ok' && !docsAbsent ? 'verify.ok' : 'verify.mismatch', { actor: who, section: 'incoming', details: ref + ': ' + text + ' · ' + ai.model });
   } catch (e) {
     const n = attemptOf_(aa) + 1;
-    setCell_(sheet, rowIndex, c.verify, n >= VERIFY_MAX_ATTEMPTS ? '⚠️ помилка ШІ: не вдалося (3/3): ' + e.message : '⚠️ помилка ШІ ' + n + '/3: ' + e.message);
+    setCellT_(t, i, c.verify, n >= VERIFY_MAX_ATTEMPTS ? '⚠️ помилка ШІ: не вдалося (3/3): ' + e.message : '⚠️ помилка ШІ ' + n + '/3: ' + e.message);
     scannerError_(who, ref, 'звірка документів', e.message);
     logEvent_('error', 'verify.docsFailed', { actor: who, section: 'incoming', details: ref + ': спроба ' + n + ': ' + e.message });
   }
 }
 
+/** Відкладені листи: приймання, у яких «Лист» = «⏳ після звірки ШІ». */
+function sendDeferredMails_(t) {
+  const c = t.c;
+  if (c.mail < 0 || c.acceptId < 0) return;
+  const props = PropertiesService.getScriptProperties();
+  const groups = {}, orderIds = [];
+  t.values.forEach(function (r, i) {
+    if (String(r[c.mail] || '').indexOf('⏳') !== 0) return;
+    const id = String(r[c.acceptId] || '').trim();
+    if (!id) return;
+    if (!groups[id]) { groups[id] = []; orderIds.push(id); }
+    groups[id].push(i);
+  });
+  if (!orderIds.length) return;
+  // Квоту дивимось наперед: без неї лист не піде, а читати фото з Drive щопроходу марно
+  if (MailApp.getRemainingDailyQuota() < 1) return;
+  const aiOn = aiEnabled_();
+  orderIds.forEach(function (id) {
+    const idx = groups[id];
+    let meta = null;
+    try { meta = JSON.parse(props.getProperty('acc_' + id) || 'null'); } catch (e) { meta = null; }
+    const written = toDate_(t.values[idx[0]][0]);
+    const ageMin = ((meta && meta.at) ? Date.now() - meta.at : (written ? Date.now() - written.getTime() : 0)) / 60000;
+    const pending = idx.some(function (i) {
+      const r = t.values[i];
+      return rowPending_(r[c.verify], r[c.invoiceCheck], !!(String(r[c.invoiceId] || '').trim() || splitLinks_(r[c.invoicePhoto]).length));
+    });
+    if (pending && aiOn && ageMin < ACCEPT_MAIL_MAX_WAIT_MIN) return;      // ще чекаємо ШІ
+    let sent = false;
+    try {
+      sent = sendAcceptanceMail_(acceptanceViewFromRows_(idx.map(function (i) { return t.values[i]; }), t.h, meta));
+    } catch (e) {
+      logEvent_('error', 'mail.acceptanceFailed', { section: 'incoming', details: 'ID ' + id + ': ' + e });
+    }
+    if (sent) {
+      const mark = '✅ надіслано ' + now_() + (pending ? ' (звірка ШІ не завершена)' : '');
+      idx.forEach(function (i) { setCellT_(t, i, c.mail, mark); });
+      props.deleteProperty('acc_' + id);
+      logEvent_('info', 'mail.acceptance', { section: 'incoming', details: 'ID ' + id + ', позицій: ' + idx.length + (pending ? ', не дочекавшись ШІ' : '') });
+    } else if (ageMin > ACCEPT_MAIL_GIVE_UP_MIN) {
+      idx.forEach(function (i) { setCellT_(t, i, c.mail, '❌ не надіслано (див. Журнал_подій)'); });
+      props.deleteProperty('acc_' + id);
+    } else {
+      idx.forEach(function (i) { if (String(t.values[i][c.mail]).indexOf(MAIL_RETRY_MARK) !== 0) setCellT_(t, i, c.mail, MAIL_RETRY_MARK); });
+    }
+  });
+}
+
 function fmtMismatch_(m) {
+  if (m['текст']) return m['що'] + ': ' + m['текст'];
   return m['що'] + ': ' + m['докА'] + ' — ' + m['значА'] + ' / ' + m['докБ'] + ' — ' + m['значБ'];
 }
 
 /**
  * Висновок з відповіді ШІ — чиста функція, її ганяють тести.
- * Правила: партія виробника документ ↔ маркування; дати виробництва і
- * придатності документ ↔ маркування ↔ поля контролера; кількість у документі
- * менша за накладну — розбіжність; назви — за висновком ШІ.
+ * Правила:
+ *  - що на фото насправді: документ якості — не накладна/рахунок; маркування —
+ *    упаковка, а не документ. Інакше «❌ на фото не …» (раніше накладна, знята
+ *    як сертифікат і як маркування, давала «✅ Збігається»);
+ *  - назви за висновком ШІ: накладна ↔ документ ↔ маркування ↔ наш довідник;
+ *  - партія виробника документ ↔ маркування;
+ *  - дати виробництва і придатності документ ↔ маркування ↔ поля контролера;
+ *    «придатний до» рахується з дати виробництва і терміну («24 міс.»), якщо
+ *    самої дати немає;
+ *  - кількість у документі менша за накладну — розбіжність;
+ *  - не видно ні партії, ні дат — «⚠️ не вдалося звірити», а не ✅.
  * «Партія» в таблиці — наш внутрішній номер, її тут не порівнюємо.
+ * ctx.docPages / ctx.markingPhotos — скільки фото кожного виду (за замовчуванням є).
  */
 function evaluateDocsCheck_(data, ctx) {
   data = data || {};
+  ctx = ctx || {};
   const doc = data['документ_якості'] || {};
   const mark = data['маркування'] || {};
   const names = data['назви_узгоджені'] || {};
   const line = ctx.line || null;
   const ent = ctx.entered || {};
-  const out = { ok: true, mismatches: [], batch: doc['партія_виробника'] || mark['партія_виробника'] || '',
-                prodDate: doc['дата_виробництва'] || mark['дата_виробництва'] || '', expDate: doc['придатний_до'] || mark['придатний_до'] || '', unreadable: '' };
+  const hasDoc = ctx.docPages === undefined ? true : !!ctx.docPages;
+  const hasMark = ctx.markingPhotos === undefined ? true : !!ctx.markingPhotos;
+  const out = { ok: true, status: 'ok', mismatches: [], batch: '', prodDate: '', expDate: '', prodIso: '', expIso: '',
+                expComputed: false, expNote: '', unreadable: '', nothing: false };
   const add = function (what, a, va, b, vb) { out.mismatches.push({ 'що': what, 'докА': a, 'значА': va || '—', 'докБ': b, 'значБ': vb || '—' }); };
+  const addText = function (what, text) { out.mismatches.push({ 'що': what, 'текст': text }); };
 
-  if (String(data['читабельність'] || '') === 'не читається') { out.unreadable = names['пояснення'] || 'не читається'; return out; }
-
-  if (line && names['накладна_документ'] === false) add('назва товару', 'накладна', line['назва'], 'документ якості', doc['назва_товару']);
-  if (names['документ_маркування'] === false) add('назва товару', 'документ якості', doc['назва_товару'], 'маркування', mark['назва_товару']);
-
-  if (doc['партія_виробника'] && mark['партія_виробника'] && normBatch_(doc['партія_виробника']) !== normBatch_(mark['партія_виробника'])) {
-    add('партія виробника', 'документ якості', doc['партія_виробника'], 'маркування', mark['партія_виробника']);
+  if (String(data['читабельність'] || '') === 'не читається') {
+    out.unreadable = names['пояснення'] || 'не читається'; out.ok = false; out.status = 'warn'; return out;
   }
+
+  // що насправді на фото
+  const docType = String(doc['тип'] || '').trim(), markType = String(mark['тип'] || '').trim();
+  if (hasDoc && docType && docType !== 'документ якості') addText('документ якості', 'на фото не документ якості, а «' + docType + '»');
+  if (hasMark && markType && markType !== 'маркування упаковки') addText('маркування', 'на фото не маркування упаковки, а «' + markType + '»');
+  const D = hasDoc && (!docType || docType === 'документ якості') ? doc : {};
+  const M = hasMark && (!markType || markType === 'маркування упаковки') ? mark : {};
+  const dOk = D === doc, mOk = M === mark;
+
+  // термін → «придатний до»
+  const expOf = function (src) {
+    if (src['придатний_до']) return { value: src['придатний_до'], computed: false };
+    const life = parseShelfLife_(src['термін_придатності']);
+    const prod = fullIsoDate_(src['дата_виробництва']);
+    if (life && prod) return { value: addShelfLife_(prod, life), computed: true, life: src['термін_придатності'] };
+    return { value: '', computed: false };
+  };
+  const dExp = expOf(D), mExp = expOf(M);
+
+  // назви
+  if (line && dOk && names['накладна_документ'] === false) add('назва товару', 'накладна', line['назва'], 'документ якості', D['назва_товару']);
+  if (dOk && mOk && names['документ_маркування'] === false) add('назва товару', 'документ якості', D['назва_товару'], 'маркування', M['назва_товару']);
+  if (line && mOk && !hasDoc && names['накладна_маркування'] === false) add('назва товару', 'накладна', line['назва'], 'маркування', M['назва_товару']);
+  if (ctx.product && mOk && names['наш_товар_маркування'] === false) add('назва товару', 'наш довідник', ctx.product, 'маркування', M['назва_товару']);
+
+  // партія виробника
+  if (D['партія_виробника'] && M['партія_виробника'] && normBatch_(D['партія_виробника']) !== normBatch_(M['партія_виробника'])) {
+    add('партія виробника', 'документ якості', D['партія_виробника'], 'маркування', M['партія_виробника']);
+  }
+  // дати
   const datePairs = [
-    ['дата виробництва', 'документ якості', doc['дата_виробництва'], 'маркування', mark['дата_виробництва']],
-    ['дата виробництва', 'документ якості', doc['дата_виробництва'], 'поле «Вироблено»', ent.prodDate],
-    ['дата виробництва', 'маркування', mark['дата_виробництва'], 'поле «Вироблено»', ent.prodDate],
-    ['придатний до', 'документ якості', doc['придатний_до'], 'маркування', mark['придатний_до']],
-    ['придатний до', 'документ якості', doc['придатний_до'], 'поле «Придатний до»', ent.expDate],
-    ['придатний до', 'маркування', mark['придатний_до'], 'поле «Придатний до»', ent.expDate]
+    ['дата виробництва', 'документ якості', D['дата_виробництва'], 'маркування', M['дата_виробництва']],
+    ['дата виробництва', 'документ якості', D['дата_виробництва'], 'поле «Вироблено»', ent.prodDate],
+    ['дата виробництва', 'маркування', M['дата_виробництва'], 'поле «Вироблено»', ent.prodDate],
+    ['придатний до', 'документ якості', dExp.value, 'маркування', mExp.value],
+    ['придатний до', 'документ якості', dExp.value, 'поле «Придатний до»', ent.expDate],
+    ['придатний до', 'маркування', mExp.value, 'поле «Придатний до»', ent.expDate]
   ];
   datePairs.forEach(function (p) {
     if (p[2] && p[4] && !sameDate_(p[2], p[4])) add(p[0], p[1], normDateHuman_(p[2]), p[3], normDateHuman_(p[4]));
   });
-  if (line && doc['кількість'] && line['кількість'] !== null && line['кількість'] !== undefined) {
-    const q = qtyBase_(parseQty_(doc['кількість']));
+  // кількість
+  if (line && D['кількість'] && line['кількість'] !== null && line['кількість'] !== undefined) {
+    const q = qtyBase_(parseQty_(D['кількість']));
     const l = qtyBase_(parseQty_(String(line['кількість']) + (line['од_виміру'] ? ' ' + line['од_виміру'] : '')));
     if (q && l && (!q.unit || !l.unit || q.unit === l.unit) && q.value < l.value - 0.0005) {
-      add('кількість', 'документ якості', doc['кількість'], 'накладна', fmtNum_(line['кількість']) + (line['од_виміру'] ? ' ' + line['од_виміру'] : ''));
+      add('кількість', 'документ якості', D['кількість'], 'накладна', fmtNum_(line['кількість']) + (line['од_виміру'] ? ' ' + line['од_виміру'] : ''));
     }
   }
-  out.ok = out.mismatches.length === 0;
+
+  // що витягли — для колонок AB–AD і для автозаповнення на сторінці (маркування першим: воно на самому товарі)
+  out.batch = M['партія_виробника'] || D['партія_виробника'] || '';
+  out.prodDate = M['дата_виробництва'] || D['дата_виробництва'] || '';
+  const expPick = mExp.value ? mExp : dExp;
+  out.expDate = expPick.value ? (expPick.computed ? normDateHuman_(expPick.value) + ' (розраховано: ' + expPick.life + ')' : expPick.value) : '';
+  out.prodIso = fullIsoDate_(out.prodDate);
+  out.expIso = expPick.value ? fullIsoDate_(expPick.value) : '';
+  out.expComputed = !!expPick.computed;
+  out.expNote = expPick.computed ? 'розраховано з терміну «' + expPick.life + '»' : '';
+
+  const anything = out.batch || D['дата_виробництва'] || M['дата_виробництва'] || dExp.value || mExp.value;
+  out.nothing = !anything && (dOk || mOk);
+  out.ok = out.mismatches.length === 0 && !out.nothing;
+  out.status = out.mismatches.length ? 'mismatch' : (out.nothing ? 'warn' : 'ok');
   return out;
 }
+
+/** Текст колонки «Звірка документів ШІ». */
+function docsCheckText_(r, docsAbsent) {
+  if (r.unreadable) return '⚠️ фото не читається: ' + r.unreadable;
+  const list = r.mismatches.map(fmtMismatch_).join('; ');
+  const absent = docsAbsent ? 'документ якості відсутній' : '';
+  if (r.status === 'mismatch') return '❌ ' + [absent, list].filter(Boolean).join('; ');
+  if (r.status === 'warn') return (docsAbsent ? '❌ документ якості відсутній; ' : '⚠️ ') + 'не вдалося звірити: на фото не видно партії і дат';
+  return docsAbsent ? '❌ документ якості відсутній' : '✅ Збігається';
+}
+
 function normDateHuman_(v) {
   const n = normDate_(v);
   if (!n) return String(v);
   const p = n.split('-');
   return p.length === 3 ? p[2] + '.' + p[1] + '.' + p[0] : p[1] + '.' + p[0];
-}
-
-// ---------- листи черги ----------
-function recordLines_(rec) {
-  return 'Запис: ' + (rec.written || '') + ', контролер ' + (rec.controller || '') + ', № документа ' + (rec.docNum || '—') +
-    ', товар ' + (rec.product || '—') + ', партія ' + (rec.batch || '—') + ', кількість ' + (rec.quantity || '—') + '\n';
-}
-
-function mailDocsMismatch_(rec, r, blobs) {
-  const subject = '❌ Невідповідність документів: ' + (rec.supplier || '—') + ', ' + (rec.product || '—') + ', партія ' + (rec.batch || '—');
-  let text = 'Звірка документа якості, маркування і накладної знайшла розбіжності:\n\n';
-  r.mismatches.forEach(function (m) { text += '  • ' + fmtMismatch_(m) + '\n'; });
-  text += '\n' + recordLines_(rec) + 'Партія виробника (ШІ): ' + (r.batch || '—') + ', вироблено ' + (r.prodDate || '—') + ', придатний до ' + (r.expDate || '—') + '\n\nФото у вкладенні: накладна, документ якості, маркування.\n';
-  let html = '<div style="font-family:Arial,sans-serif;font-size:14px"><p>Звірка документа якості, маркування і накладної знайшла розбіжності:</p>' +
-    '<table cellpadding="4" border="1" style="border-collapse:collapse;border-color:#cbd5e1"><tr><th style="background:#fee2e2">Що</th><th style="background:#fee2e2">Документ А</th><th style="background:#fee2e2">Документ Б</th></tr>';
-  r.mismatches.forEach(function (m) { html += '<tr><td>' + esc_(m['що']) + '</td><td>' + esc_(m['докА']) + ': <b>' + esc_(m['значА']) + '</b></td><td>' + esc_(m['докБ']) + ': <b>' + esc_(m['значБ']) + '</b></td></tr>'; });
-  html += '</table><p>' + esc_(recordLines_(rec)) + '</p></div>';
-  sendMail_(subject, text, blobs.filter(Boolean), 'incoming', '', 'Вхідний контроль', html);
-}
-
-function mailInvoiceMismatch_(rec, inv, res, invoiceLinks) {
-  const subject = '⚠️ Розбіжність з накладною: ' + (rec.supplier || '—') + ', ' + (rec.product || '—');
-  let text = 'Запис вхідного контролю не збігається з накладною № ' + (inv['номер'] || '?') + ' (перевірка виконана сервером, контролер її не бачив):\n\n';
-  res.mismatches.forEach(function (m) { text += '  • ' + m.field + ': введено «' + m.entered + '», у накладній «' + m.invoice + '»\n'; });
-  text += '\n' + recordLines_(rec);
-  const blobs = (invoiceLinks || []).slice(0, 1).map(function (l) { try { return driveBlob_(l); } catch (e) { return null; } }).filter(Boolean);
-  sendMail_(subject, text, blobs, 'incoming', '', 'Вхідний контроль');
 }

@@ -427,6 +427,39 @@ label.shot.add{cursor:pointer}
 
   .cp-opts button:active,.segs button:active{transform:scale(.975)}
 }
+
+/* ================= приймання з кількома позиціями (3.2) ================= */
+.pos{margin-bottom:14px}
+.pos-h{display:flex;align-items:center;gap:10px;margin-bottom:6px}
+.pos-title{flex:1;min-width:0;font-weight:700;font-size:calc(13px * var(--ui-scale))}
+.pos-n{font-family:'JetBrains Mono',monospace;font-size:calc(13px * var(--ui-scale));font-weight:700;color:var(--ion);flex-shrink:0;padding-top:2px}
+.pos-line{font-size:calc(12px * var(--ui-scale));color:var(--mute);line-height:1.45;word-break:break-word;margin-bottom:12px}
+.pos-act{flex-shrink:0;border:1px solid var(--line2);background:transparent;color:var(--dim);border-radius:8px;padding:6px 10px;font-size:calc(10.5px * var(--ui-scale));font-weight:700;letter-spacing:.06em;text-transform:uppercase}
+.pos-act:hover{border-color:var(--flare);color:var(--flare)}
+.pos.excluded{opacity:.78}
+.pos.excluded .pos-line{text-decoration:line-through}
+.ai-tag{display:inline-block;font-style:normal;font-size:calc(8.5px * var(--ui-scale));font-weight:800;letter-spacing:.1em;padding:1px 6px;border-radius:6px;margin-left:4px;vertical-align:1px;background:color-mix(in srgb, var(--violet) 22%, transparent);color:var(--violet);text-transform:uppercase}
+.ai-tag.edited{background:color-mix(in srgb, var(--gold) 22%, transparent);color:var(--gold)}
+.ai-box{margin:2px 0 12px;padding:10px 12px;border-radius:10px;border:1px dashed var(--line2);font-size:calc(12px * var(--ui-scale));line-height:1.5;color:var(--mute);word-break:break-word}
+.ai-box:empty{display:none}
+.ai-box.busy{border-style:solid;border-color:var(--gold);color:var(--gold);animation:pulse 1.2s ease-in-out infinite}
+.ai-box.ok{border-style:solid;border-color:var(--jade);color:var(--jade)}
+.ai-box.bad{border-style:solid;border-color:var(--flare);color:var(--flare)}
+.ai-box.warn{border-style:solid;border-color:var(--gold);color:var(--gold)}
+.ai-box .muted,.rev .muted{color:var(--dim)}
+.same-docs{margin-top:6px;font-size:calc(11px * var(--ui-scale));color:var(--dim)}
+.same-docs button{margin-left:6px;border:1px solid var(--line2);background:var(--deck);color:var(--ion);border-radius:6px;padding:4px 10px;font-weight:700}
+.shot .saved{font-size:calc(9px * var(--ui-scale));color:var(--dim);text-align:center;line-height:1.3}
+.btn-add{width:100%;border:1px dashed var(--line2);background:transparent;color:var(--mute);border-radius:10px;padding:13px;font-size:calc(11.5px * var(--ui-scale));font-weight:700;letter-spacing:.08em;text-transform:uppercase}
+.btn-add:hover{border-color:var(--ion);color:var(--ion)}
+.hint.done{color:var(--jade)}
+.pos .cp-h{flex-wrap:wrap}
+#reportPreview .rev{white-space:normal;font-family:'Exo 2',system-ui,sans-serif}
+.rev{font-size:calc(12.5px * var(--ui-scale));line-height:1.5;color:var(--ink);max-height:58vh;overflow:auto;margin-bottom:6px}
+.rev-h{margin-bottom:10px}
+.rev-p{border-top:1px solid var(--line);padding:8px 0}
+.rev-t{font-weight:700}
+.rev .bad{color:var(--flare)} .rev .warn{color:var(--gold)} .rev .edit{color:var(--gold);margin-top:4px}
 </style>
 </head>
 <body>
@@ -476,7 +509,7 @@ label.shot.add{cursor:pointer}
       <div class="gate-rail" id="gateRail"></div>
       <div class="verdict">
         <div class="word idle" id="verdictWord">ОЧІКУЄ</div>
-        <div class="meta" id="verdictMeta">пройдено <b class="mono">0/5</b> контрольних точок</div>
+        <div class="meta" id="verdictMeta">позицій ще немає</div>
       </div>
       <div class="flags" id="gateFlags"></div>
     </div>
@@ -495,13 +528,8 @@ label.shot.add{cursor:pointer}
       </div>
       <div class="inv-status" id="invStatus"></div>
       <div class="inv-preview hidden" id="invPreview"><img alt="Накладна"><button type="button" class="x" onclick="clearInvoice()" title="Прибрати фото">✕</button></div>
-      <div class="hint">На знімку має бути видно номер документа. З однієї накладної кілька товарів — для наступного натисніть «Та сама накладна», нове фото не потрібне.</div>
+      <div class="hint">Має бути видно номер документа і всі рядки. ШІ заповнить шапку і позиції — вам лишиться перевірити й підтвердити. Що зміните — запишеться як «було → стало».</div>
     </div>
-  </div></section>
-
-  <section class="panel"><div class="pad">
-    <div class="eyebrow">Приймання</div>
-
     <div class="row">
       <label class="lab">Контролер</label>
       <div class="field" style="display:flex;align-items:center;justify-content:space-between;gap:.75rem">
@@ -512,111 +540,37 @@ label.shot.add{cursor:pointer}
 
     <div class="row duo">
       <div>
-        <label class="lab" for="inc-datetime">Дата та час <span class="req">*</span></label>
+        <label class="lab" for="inc-datetime">Дата та час приймання <span class="req">*</span></label>
         <input class="field mono" id="inc-datetime" type="datetime-local">
       </div>
       <div>
-        <label class="lab" for="inc-doc-num">№ документа <span class="req">*</span></label>
-        <input class="field mono" id="inc-doc-num" placeholder="ТТН / інвойс">
+        <label class="lab" for="inc-doc-num">№ документа <span class="req">*</span> <span id="tagDocNum"></span></label>
+        <input class="field mono" id="inc-doc-num" placeholder="ТТН / накладна">
       </div>
     </div>
 
     <div class="row">
-      <label class="lab" for="inc-supplier">Постачальник <span class="req">*</span></label>
+      <label class="lab" for="inc-supplier">Постачальник <span class="req">*</span> <span id="tagSupplier"></span></label>
       <input class="field" id="inc-supplier" placeholder="Назва компанії">
+      <div class="hint" id="invMeta"></div>
+    </div>
+
+    <div class="cp">
+      <div class="cp-h"><span class="cp-t">Санітарний стан транспорту <span class="req">*</span></span></div>
+      <div class="cp-opts" data-cp="transport"><button type="button" class="pass" data-val="✅ Відповідає"><span class="dot"></span><span>Відповідає</span></button><button type="button" class="fail" data-val="❌ Бруд/Шкідники"><span class="dot"></span><span>Бруд/Шкідники</span></button></div>
+      <div class="cp-shots-wrap"><div class="cp-shots" id="trShots"></div><div class="hint">Фото транспорту за потреби, до 3. Одна перевірка на все приймання.</div></div>
     </div>
   </div></section>
 
   <section class="panel"><div class="pad">
-    <div class="eyebrow">Товар</div>
-
-    <div class="row">
-      <label class="lab" for="inc-category">Категорія <span class="req">*</span></label>
-      <select class="field" id="inc-category" data-seg="pick" onchange="updateProductList()">
-        <option value="" disabled selected>Оберіть категорію...</option>
-        <option value="raw">Сировина</option>
-        <option value="packaging">Тара</option>
-        <option value="label">Етикетка</option>
-      </select>
-    </div>
-
-    <div class="row">
-      <label class="lab" for="inc-product-input">Назва або артикул <span class="req">*</span></label>
-      <input class="field" id="inc-product-input" list="product-datalist" placeholder="Спочатку оберіть категорію" autocomplete="off">
-      <datalist id="product-datalist"></datalist>
-      <div class="hint" id="catCount"></div>
-    </div>
-
-    <div class="row duo">
-      <div>
-        <label class="lab" for="inc-batch">№ партії</label>
-        <input class="field mono" id="inc-batch" placeholder="Batch">
-      </div>
-      <div>
-        <label class="lab" for="inc-qty">Кількість</label>
-        <input class="field mono" id="inc-qty" placeholder="кг / шт">
-      </div>
-    </div>
-
-    <div class="row duo">
-      <div>
-        <label class="lab" for="inc-prod-date">Вироблено</label>
-        <input class="field mono" id="inc-prod-date" type="date">
-      </div>
-      <div>
-        <label class="lab" for="inc-exp-date">Придатний до</label>
-        <input class="field mono" id="inc-exp-date" type="date">
-      </div>
-    </div>
+    <div class="eyebrow">Позиції <b id="posCount"></b></div>
+    <div class="hint" id="posEmpty">Позиції зʼявляться після розпізнавання накладної: по одній на рядок. Якщо ШІ недоступний — додайте їх вручну.</div>
   </div></section>
 
+  <div id="positions"></div>
+
   <section class="panel"><div class="pad">
-    <div class="eyebrow">Контрольні точки</div>
-
-    <div class="cp">
-      <div class="cp-h"><span class="cp-n">01</span><label class="cp-t" for="check-transport">Санітарний стан транспорту</label></div>
-      <select id="check-transport" data-seg="pf" onchange="checkStatus(this)">
-        <option value="">Оберіть...</option>
-        <option value="✅ Відповідає">✅ Відповідає</option>
-        <option value="❌ Бруд/Шкідники">❌ Бруд/Шкідники</option>
-      </select>
-    </div>
-
-    <div class="cp">
-      <div class="cp-h"><span class="cp-n">02</span><label class="cp-t" for="check-package">Цілісність пакування</label></div>
-      <select id="check-package" data-seg="pf" onchange="checkStatus(this)">
-        <option value="">Оберіть...</option>
-        <option value="✅ Ціле">✅ Ціле</option>
-        <option value="❌ Пошкоджене">❌ Пошкоджене</option>
-      </select>
-    </div>
-
-    <div class="cp">
-      <div class="cp-h"><span class="cp-n">03</span><label class="cp-t" for="check-marking">Відповідність маркування</label></div>
-      <select id="check-marking" data-seg="pf" onchange="checkStatus(this)">
-        <option value="">Оберіть...</option>
-        <option value="✅ Відповідає">✅ Відповідає</option>
-        <option value="❌ Помилка">❌ Помилка</option>
-      </select>
-    </div>
-
-    <div class="cp">
-      <div class="cp-h"><span class="cp-n">04</span><label class="cp-t" for="check-docs">Супровідні документи (Якість)</label></div>
-      <select id="check-docs" data-seg="pf" onchange="checkStatus(this)">
-        <option value="">Оберіть...</option>
-        <option value="✅ Наявні/ОК">✅ Наявні/ОК</option>
-        <option value="❌ Відсутні/Не коректні">❌ Відсутні/Не коректні</option>
-      </select>
-    </div>
-
-    <div class="cp">
-      <div class="cp-h"><span class="cp-n">05</span><label class="cp-t" for="check-organoleptic">Органолептика / Зовнішній вигляд</label></div>
-      <select id="check-organoleptic" data-seg="pf" onchange="checkStatus(this)">
-        <option value="">Оберіть...</option>
-        <option value="✅ Відповідає">✅ Відповідає</option>
-        <option value="❌ Невідповідність">❌ Невідповідність</option>
-      </select>
-    </div>
+    <button type="button" class="btn-add" id="addPosBtn">+ Додати позицію вручну</button>
   </div></section>
 
   <section class="panel"><div class="pad">
@@ -638,7 +592,7 @@ label.shot.add{cursor:pointer}
   </div></section>
 
   <section class="panel"><div class="pad">
-    <div class="eyebrow">Коментар</div>
+    <div class="eyebrow">Коментар до приймання</div>
     <textarea class="field" id="inc-comment" placeholder="Номер пломби, що саме не так, дії за результатом..."></textarea>
   </div></section>
 
@@ -646,14 +600,14 @@ label.shot.add{cursor:pointer}
 
 <div class="dock"><div class="dock-in">
   <button class="reset" onclick="resetForm()">Скинути</button>
-  <button class="send" id="mainSend" onclick="initiateSend()" disabled>Заповніть 5 точок</button>
+  <button class="send" id="mainSend" onclick="initiateSend()" disabled>Сфотографуйте накладну</button>
 </div></div>
 
 <div id="toast-container"></div>
 
 <div id="confirmationModal" class="modal hidden">
   <div class="sheet">
-    <h2>Скинути форму</h2>
+    <h2>Скинути приймання</h2>
     <p>Усі введені дані та додані фото буде видалено. Запис на сервер не піде.</p>
     <div class="acts">
       <button class="act-no" onclick="closeModal('confirmationModal')">Залишити</button>
@@ -662,36 +616,22 @@ label.shot.add{cursor:pointer}
   </div>
 </div>
 
-<div id="mismatchModal" class="modal hidden">
-  <div class="sheet">
-    <h2>Дані не збігаються з накладною</h2>
-    <p>Перевірте введене. Якщо все правильно — поясніть чому і відправте.</p>
-    <table class="mm-table" id="mismatchTable"><thead><tr><th>Поле</th><th>Введено</th><th>У накладній</th></tr></thead><tbody></tbody></table>
-    <label class="lab" for="mismatchComment">Чому дані вірні <span class="req">*</span></label>
-    <textarea class="field" id="mismatchComment" placeholder="Напр.: решту довезуть завтра; у накладній помилка постачальника"></textarea>
-    <div class="acts" style="margin-top:14px">
-      <button class="act-no" onclick="mismatchFix()">Виправити</button>
-      <button class="act-go" id="mismatchConfirmBtn" onclick="confirmMismatch()">Дані вірні, відправити</button>
-    </div>
-  </div>
-</div>
-
 <div id="sameInvoiceModal" class="modal hidden">
   <div class="sheet">
     <h2>Та сама накладна</h2>
-    <p>Накладні, розпізнані сьогодні на цьому пристрої:</p>
+    <p>Накладні, розпізнані сьогодні на цьому пристрої. Рядки, прийняті раніше, будуть позначені як «не приймаємо».</p>
     <div id="sameInvoiceList"></div>
     <div class="acts"><button class="act-no" onclick="closeModal('sameInvoiceModal')">Назад</button></div>
   </div>
 </div>
 
 <div id="waitModal" class="modal hidden">
-  <div class="sheet"><div class="wait"><div class="spinner"></div><div id="waitText">Звіряю з накладною…</div><div class="hint">до 20 секунд; якщо не встигне — запис піде з позначкою «⏳ перевірка не виконана»</div></div></div>
+  <div class="sheet"><div class="wait"><div class="spinner"></div><div id="waitText">Чекаю ШІ…</div><div class="hint">до 20 секунд; якщо не встигне — запис піде з «⏳», сервер довершить звірку і надішле той самий один лист</div></div></div>
 </div>
 
 <div id="sendModal" class="modal hidden">
   <div class="sheet">
-    <h2>Звіт до відправки</h2>
+    <h2>Приймання до відправки</h2>
     <div id="reportPreview"></div>
     <div id="sendStatus"></div>
     <div id="sendSpinner" class="hidden"><div class="spinner"></div></div>
@@ -742,8 +682,6 @@ label.shot.add{cursor:pointer}
             QC.toast('Не вписано адресу сервера (GOOGLE_SCRIPT_URL). Зверніться до адміністратора.', true);
         }
 
-        // --- Хто увійшов ---
-        // Списку «Контролер» більше немає: ім'я бере сервер із PIN-сесії.
         QC.auth.onChange(function (session) {
             const name = session ? session.journalName + (session.offline ? ' · офлайн' : '') : '— не увійшли —';
             document.getElementById('sessionName').textContent = name;
@@ -755,50 +693,7 @@ label.shot.add{cursor:pointer}
         const showToast   = QC.toast;
         const fmtDateTime = QC.fmtDateTime;
 
-        const DRAFT_KEY    = "qc_draft_incoming_v2";
-        const DRAFT_TTL_MS = 12 * 60 * 60 * 1000;
-
-        // ==========================================================
-        //  ЧЕРНЕТКА (тільки текст; фото у чернетку не пишемо)
-        // ==========================================================
-        const DRAFT_FIELDS = ['inc-datetime','inc-supplier','inc-doc-num','inc-category','inc-product-input',
-                              'inc-batch','inc-qty','inc-prod-date','inc-exp-date','inc-comment',
-                              'check-transport','check-package','check-marking','check-docs','check-organoleptic'];
-
-        function saveDraft() {
-            try {
-                const d = { ts: Date.now(), fields: {} };
-                DRAFT_FIELDS.forEach(id => { const el = document.getElementById(id); if (el) d.fields[id] = el.value; });
-                localStorage.setItem(DRAFT_KEY, JSON.stringify(d));
-            } catch (e) { /* приватний режим / переповнення */ }
-        }
-        function clearDraft() { try { localStorage.removeItem(DRAFT_KEY); } catch (e) {} }
-        function restoreDraft() {
-            let d = null;
-            try { d = JSON.parse(localStorage.getItem(DRAFT_KEY) || 'null'); } catch (e) { return; }
-            if (!d || !d.fields) return;
-            if (Date.now() - d.ts > DRAFT_TTL_MS) { clearDraft(); return; }
-            const meaningful = ['inc-supplier','inc-doc-num','inc-product-input'].some(id => d.fields[id]);
-            if (!meaningful) { clearDraft(); return; }
-            if (!confirm('Знайдено незавершений запис.\nВідновити введені дані?\n\n(Фото у чернетці не зберігаються)')) { clearDraft(); return; }
-            if (d.fields['inc-category']) {
-                document.getElementById('inc-category').value = d.fields['inc-category'];
-                updateProductList(true);
-            }
-            Object.keys(d.fields).forEach(id => {
-                const el = document.getElementById(id);
-                if (el && d.fields[id]) el.value = d.fields[id];
-            });
-            ['check-transport','check-package','check-marking','check-docs','check-organoleptic']
-                .forEach(id => { const el = document.getElementById(id); if (el) checkStatus(el); });
-            // checkStatus не знає про поле категорії — синхронізуємо все явно
-            syncAllSegs();
-            renderGate();
-            showToast('Чернетку відновлено');
-        }
-
-        
-        // --- Database constructed from uploaded files ---
+        // --- Вбудований запасний довідник (якщо таблиця недоступна) ---
         const itemsDatabase = {
             "raw": [
                 "ADD-D-001 Антиоксидант",
@@ -1388,567 +1283,44 @@ label.shot.add{cursor:pointer}
         };
 
         // ==========================================================
-        //  ДОВІДНИКИ: контролери та товари з таблиці QC Data 2.0
-        //  cache-first — списки зʼявляються миттєво з кешу, оновлення
-        //  з сервера підтягується у фоні за розкладом qc-core (типово
-        //  07:30, 13:30, 19:30); кнопка 🔄 у шапці робить примусове оновлення.
-        //  Якщо сервер недоступний — працюємо на кеші, а якщо і кешу
-        //  немає — на вбудованих списках нижче.
+        //  ПРИЙМАННЯ ЗА НАКЛАДНОЮ (бекенд 3.2.0)
+        //  1. Фото накладної → ШІ на сервері → шапка і позиції з рядків накладної.
+        //  2. Рядки → товари нашого довідника (ШІ), кількість — з накладної,
+        //     партія — пропозиція (сировина: наступний номер, тара: дата,
+        //     етикетка: партія з маркування).
+        //  3. Фото маркування і документа якості кожної позиції → ШІ одразу:
+        //     дати, партія виробника, вердикт і попередні позначки точок.
+        //  4. Контролер лише перевіряє і підтверджує. Що змінив відносно ШІ —
+        //     пишеться «було → стало» в колонку «Правки контролера» і в лист.
+        //  5. Один запис = все приймання; сервер пише рядок на позицію і шле
+        //     ОДИН лист про приймання.
         // ==========================================================
-        function productSource(category) {
-            return QC.catalog.get(category) || (itemsDatabase[category] || []);
-        }
-
-        function renderCatalogStatus(info) {
-            const box = document.getElementById('catalogStatus');
-            const icon = document.getElementById('catalogIcon');
-            if (icon) icon.style.opacity = info.loading ? '0.4' : '1';
-            if (!box) return;
-            if (info.loading) { box.textContent = '...'; box.style.color = ''; box.title = 'Оновлення довідників'; return; }
-            // Причину показуємо прямо на сторінці — раніше збій каталогу
-            // виглядав просто як «нічого не сталося».
-            // У телеметрії місця мало: показуємо час, а причину збою —
-            // кольором і в підказці при наведенні.
-            if (!info.fetchedAt) {
-                box.textContent = 'вбудовані';
-                box.style.color = 'var(--flare)';
-                box.title = info.error || 'Довідники з таблиці не завантажені';
-                return;
-            }
-            const d = new Date(info.fetchedAt);
-            box.textContent = QC.fmtTime(d);
-            box.style.color = info.stale ? 'var(--gold)' : 'var(--jade)';
-            box.title = 'Довідники оновлено ' + QC.fmtDateTime(d) + (info.stale ? ' — застарілі: ' + (info.error || '') : '');
-        }
-
-        QC.catalog.onUpdate(function (data, info) {
-            if (document.getElementById('inc-category').value) updateProductList(true);
-            renderCatalogStatus(info);
-        });
-
-        document.getElementById('catalogRefresh').onclick = function () { QC.catalog.refresh(true); };
-        
-        // Set current datetime
-        const now = new Date();
-        now.setMinutes(now.getMinutes() - now.getTimezoneOffset());
-        document.getElementById('inc-datetime').value = now.toISOString().slice(0,16);
-
-        let pendingData = null;
-
-        function updateProductList(keepValue) {
-            const category = document.getElementById('inc-category').value;
-            const datalist = document.getElementById('product-datalist');
-            const input = document.getElementById('inc-product-input');
-
-            datalist.innerHTML = '';
-            if (!keepValue) input.value = '';
-
-            if (!category) return;
-            const items = productSource(category);
-            const frag = document.createDocumentFragment();
-            items.forEach(item => {
-                const option = document.createElement('option');
-                option.value = item;
-                frag.appendChild(option);
-            });
-            datalist.appendChild(frag);
-            input.placeholder = items.length ? 'Введіть назву або артикул...' : 'Довідник порожній — введіть вручну';
-            const cc = document.getElementById('catCount');
-            if (cc) cc.textContent = items.length
-                ? (items.length + ' ' + plural(items.length, 'позиція', 'позиції', 'позицій') + ' з довідника')
-                : '';
-        }
-
-        // Галерея і стиснення — у qc-core.js
-        const photos = QC.gallery({ container: 'gallery-container', counter: 'photoCounter' });
-        function handleFiles(input) { photos.add(input); }
-        function removeFile(id) { photos.remove(id); }
-        function updatePhotoCounter() { photos.updateCounter(); }
-
-        function checkStatus(el) {
-            if (el.value.includes('❌')) el.classList.add('input-alert');
-            else el.classList.remove('input-alert');
-            // Сегментовані кнопки і шлюз — представлення того самого <select>.
-            // Значення завжди читається із select, тому валідація, звіт,
-            // чернетка і payload не змінились.
-            syncSeg(el);
-            renderGate();
-            if (typeof renderCpStrips === 'function') renderCpStrips();   // «❌ Відсутні» знімає вимогу фото документа
-        }
-
-        function resetForm() { document.getElementById('confirmationModal').classList.remove('hidden'); document.getElementById('confirmationModal').classList.add('flex'); }
-        function closeModal(id) { document.getElementById(id).classList.add('hidden'); document.getElementById(id).classList.remove('flex'); }
-        
-        function performReset() {
-             document.querySelectorAll('input, textarea').forEach(el => { if (el.id !== 'qcLoginPin') el.value = ''; });
-             document.querySelectorAll('select').forEach(el => { el.value = ""; el.classList.remove('input-alert'); });
-             photos.clear();
-             clearCpPhotos();
-             clearInvoice();
-             closeModal('confirmationModal');
-             const n = new Date(); n.setMinutes(n.getMinutes() - n.getTimezoneOffset());
-             document.getElementById('inc-datetime').value = n.toISOString().slice(0,16);
-             clearDraft();
-             updatePhotoCounter();
-             syncAllSegs();
-             renderGate();
-        }
-
-        document.getElementById('themeToggle').addEventListener('click', () => {
-            const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
-            document.documentElement.dataset.theme = next;
-            localStorage.setItem('qc_theme', next);
-        });
-        // try/catch: на старих заводських планшетах відсутність matchMedia
-        // раніше обірвала б УВЕСЬ скрипт нижче — разом з чергою і чернеткою
-        // Темна за замовчуванням. Ключ саме 'qc_theme', а не 'theme':
-        // стара версія сторінки писала 'theme' і могла лишити там 'light',
-        // через що нова відкривалась світлою всупереч замовчуванню.
-        try {
-            document.documentElement.dataset.theme =
-                (localStorage.getItem('qc_theme') === 'light') ? 'light' : 'dark';
-        } catch (e) { document.documentElement.dataset.theme = 'dark'; }
-
-        // ==========================================================
-        //  НАКЛАДНА: фото лише з камери → розпізнавання ШІ на сервері
-        //  (ключ лише там) → звірка перед відправкою.
-        //  Накладні дня лежать у localStorage: «Та сама накладна» бере вже
-        //  розпізнану без нового фото — для наступного товару з тієї ж ТТН.
-        // ==========================================================
-        const INVOICES_KEY = 'qc_invoices_today_v1';
-        const INVOICE_WAIT_MS = window.QC_INVOICE_WAIT_MS || 20000;   // скільки чекати при відправці
-        let invoice = { state: 'none' };    // none | recognizing | ready | failed
-        let invoicePromise = null;
-
-        function todayISO() { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
-        function loadInvoices() {
-            try { const r = JSON.parse(localStorage.getItem(INVOICES_KEY) || 'null'); if (r && r.date === todayISO() && Array.isArray(r.list)) return r.list; } catch (e) { /* зіпсовано */ }
-            return [];
-        }
-        function rememberInvoice(entry) {
-            const list = loadInvoices().filter(x => x.id !== entry.id);
-            list.unshift(entry);
-            try { localStorage.setItem(INVOICES_KEY, JSON.stringify({ date: todayISO(), list: list.slice(0, 20) })); } catch (e) { /* не критично */ }
-            refreshSameBtn();
-        }
-        function refreshSameBtn() {
-            const n = loadInvoices().length;
-            const b = document.getElementById('invSameBtn');
-            if (b) b.textContent = 'Та сама накладна' + (n ? ' (' + n + ')' : '');
-        }
-        function invoiceEntry(id, data, photoLink) {
-            return { id: id, number: data['номер'] || '', date: data['дата'] || '', supplier: data['постачальник'] || '', photoLink: photoLink || '', at: Date.now(),
-                     lines: (data['рядки'] || []).map(l => ({ 'назва': l['назва'], 'кількість': l['кількість'], 'од_виміру': l['од_виміру'] })) };
-        }
-        function invoiceTitle(e) { return '№ ' + (e.number || '?') + ' від ' + (e.date || '?') + ', ' + (e.supplier || 'постачальник не розпізнаний'); }
-        function escapeHtml(v) { return String(v === null || v === undefined ? '' : v).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch])); }
-
-        function setInvoiceStatus(text, mood) {
-            const el = document.getElementById('invStatus');
-            el.textContent = text;
-            el.className = 'inv-status' + (mood ? ' ' + mood : '');
-            const box = document.getElementById('invBox');
-            box.classList.toggle('ok', invoice.state === 'ready');
-            box.classList.toggle('busy', invoice.state === 'recognizing');
-            box.classList.toggle('bad', invoice.state === 'failed');
-        }
-        function showInvoicePreview(photo) {
-            const p = document.getElementById('invPreview');
-            if (photo && photo.data) { p.querySelector('img').src = photo.data; p.classList.remove('hidden'); }
-            else { p.querySelector('img').removeAttribute('src'); p.classList.add('hidden'); }
-        }
-        // Підставляємо лише в порожні поля: якщо контролер уже щось увів, звірка покаже розбіжність
-        function applyInvoiceFields(entry) {
-            const sup = document.getElementById('inc-supplier'), num = document.getElementById('inc-doc-num');
-            if (!sup.value && entry.supplier) sup.value = entry.supplier;
-            if (!num.value && entry.number) num.value = entry.number;
-            saveDraft();
-        }
-
-        function onInvoiceShot(input) {
-            const file = input.files && input.files[0];
-            input.value = '';
-            if (!file) return;
-            if (!QC.auth.require()) return;
-            QC.snapshot(file, { kind: 'document', label: 'Накладна' }).then(photo => {
-                invoice = { state: 'recognizing', photo: photo };
-                showInvoicePreview(photo);
-                setInvoiceStatus('Розпізнаю накладну… Можна заповнювати решту форми.', 'busy');
-                invoicePromise = QC.request('recognizeInvoice', { photo: photo }, 90000).then(r => {
-                    if (invoice.photo !== photo) return r;            // тим часом зробили інше фото
-                    const entry = invoiceEntry(r.invoiceId, r.invoice || {}, r.photoLink);
-                    invoice = { state: 'ready', photo: photo, id: r.invoiceId, data: r.invoice || {}, photoLink: r.photoLink || '', entry: entry };
-                    rememberInvoice(entry);
-                    applyInvoiceFields(entry);
-                    setInvoiceStatus('✅ Накладна ' + invoiceTitle(entry) + ' · рядків: ' + entry.lines.length, 'ok');
-                    return r;
-                }).catch(err => {
-                    if (invoice.photo !== photo) return;
-                    invoice = { state: 'failed', photo: photo, error: (err && err.message) || 'збій' };
-                    setInvoiceStatus('⚠️ Не розпізнано: ' + invoice.error + '. Запис піде з позначкою «⏳ перевірка не виконана» — сервер перевірить пізніше.', 'bad');
-                });
-            }).catch(err => showToast((err && err.message) || 'Не вдалося обробити фото', true));
-        }
-        function clearInvoice() {
-            invoice = { state: 'none' }; invoicePromise = null;
-            showInvoicePreview(null);
-            setInvoiceStatus('Фото ще немає. Без нього запис не відправляється.', '');
-        }
-        function openSameInvoice() {
-            const list = loadInvoices();
-            if (!list.length) { showToast('Сьогодні на цьому пристрої ще не розпізнано жодної накладної', true); return; }
-            const box = document.getElementById('sameInvoiceList');
-            box.innerHTML = '';
-            list.forEach(e => {
-                const b = document.createElement('button'); b.type = 'button'; b.className = 'inv-pick';
-                b.innerHTML = '<b>' + escapeHtml(invoiceTitle(e)) + '</b><span>рядків: ' + e.lines.length + ' · ' + new Date(e.at).toLocaleTimeString('uk-UA', { hour: '2-digit', minute: '2-digit' }) + '</span>';
-                b.onclick = () => { pickInvoice(e); closeModal('sameInvoiceModal'); };
-                box.appendChild(b);
-            });
-            document.getElementById('sameInvoiceModal').classList.remove('hidden');
-            document.getElementById('sameInvoiceModal').classList.add('flex');
-        }
-        function pickInvoice(e) {
-            invoice = { state: 'ready', photo: null, id: e.id, data: { 'номер': e.number, 'дата': e.date, 'постачальник': e.supplier, 'рядки': e.lines }, photoLink: e.photoLink, entry: e };
-            invoicePromise = null;
-            showInvoicePreview(null);
-            applyInvoiceFields(e);
-            setInvoiceStatus('✅ Та сама накладна ' + invoiceTitle(e) + ' · рядків: ' + e.lines.length, 'ok');
-        }
-
-        // ==========================================================
-        //  ФОТО БІЛЯ КОНТРОЛЬНИХ ТОЧОК — лише з камери, до 3 на точку.
-        //  «Документи» (документ якості) і «Маркування» обов'язкові, знімаються
-        //  як документи (2000 px). Документ не вимагається, якщо обрано «❌ Відсутні».
-        // ==========================================================
-        const CP_PHOTO = {
-            transport:    { sel: 'check-transport',    label: 'Транспорт',       kind: 'photo' },
-            package:      { sel: 'check-package',      label: 'Пакування',       kind: 'photo' },
-            marking:      { sel: 'check-marking',      label: 'Маркування',      kind: 'document', required: true,
-                            hint: 'Маркування на упаковці сировини: номер партії виробника і дати мають читатися' },
-            docs:         { sel: 'check-docs',         label: 'Документ якості', kind: 'document', required: 'unlessFail',
-                            hint: 'Сертифікат / посвідчення якості, до 3 сторінок. Якщо документа немає — оберіть «❌ Відсутні»' },
-            organoleptic: { sel: 'check-organoleptic', label: 'Органолептика',   kind: 'photo' }
+        const $ = id => document.getElementById(id);
+        const CATS = [['raw', 'Сировина'], ['packaging', 'Тара'], ['label', 'Етикетка']];
+        const CP = {
+            transport:    { label: 'Санітарний стан транспорту',       opts: ['✅ Відповідає', '❌ Бруд/Шкідники'] },
+            package:      { label: 'Цілісність пакування',             opts: ['✅ Ціле', '❌ Пошкоджене'] },
+            marking:      { label: 'Відповідність маркування',         opts: ['✅ Відповідає', '❌ Помилка'] },
+            docs:         { label: 'Супровідні документи (якість)',    opts: ['✅ Наявні/ОК', '❌ Відсутні/Не коректні'] },
+            organoleptic: { label: 'Органолептика / зовнішній вигляд', opts: ['✅ Відповідає', '❌ Невідповідність'] }
         };
-        const CP_MAX = 3;
-        const cpPhotos = { transport: [], package: [], marking: [], docs: [], organoleptic: [] };
+        const POS_CPS = ['package', 'marking', 'docs', 'organoleptic'];
+        const LABELS = { category: 'Категорія', product: 'Товар', quantity: 'Кількість', batch: 'Партія', prodDate: 'Вироблено',
+                         expDate: 'Придатний до', marking: 'Маркування', docs: 'Документи', supplier: 'Постачальник', docNum: '№ документа' };
+        const MAX_SHOTS = 3;
+        const WAIT_MS = window.QC_INVOICE_WAIT_MS || 20000;     // скільки чекати ШІ при відправці
+        const STATE_KEY = 'qc_acceptance_v1';
+        const STATE_TTL_MS = 12 * 60 * 60 * 1000;
+        const INVOICES_KEY = 'qc_invoices_today_v1';
 
-        function buildCpStrips() {
-            Object.keys(CP_PHOTO).forEach(key => {
-                const conf = CP_PHOTO[key];
-                const cp = document.getElementById(conf.sel).closest('.cp');
-                const wrap = document.createElement('div');
-                wrap.className = 'cp-shots-wrap';
-                wrap.innerHTML = '<div class="cp-shots" data-cp="' + key + '"></div>' +
-                    '<div class="hint cp-hint" data-cp-hint="' + key + '">' + (conf.required ? '<span class="req">*</span> ' : '') + (conf.hint || 'Фото за потреби, до 3') + '</div>';
-                cp.appendChild(wrap);
-            });
-            renderCpStrips();
-        }
-        function renderCpStrips() {
-            Object.keys(CP_PHOTO).forEach(key => {
-                const box = document.querySelector('.cp-shots[data-cp="' + key + '"]');
-                if (!box) return;
-                let html = '';
-                cpPhotos[key].forEach((p, i) => {
-                    html += '<div class="shot"><img src="' + p.data + '" alt=""><button type="button" class="x" data-cp-remove="' + key + '" data-i="' + i + '" title="Видалити">✕</button></div>';
-                });
-                if (cpPhotos[key].length < CP_MAX) {
-                    html += '<label class="shot add' + (cpNeeded(key) ? ' need' : '') + '"><span class="plus">📷</span>' + (cpPhotos[key].length ? 'ще' : 'фото') +
-                        '<input type="file" accept="image/*" capture="environment" class="hidden" data-cp-input="' + key + '"></label>';
-                }
-                box.innerHTML = html;
-                const hint = document.querySelector('[data-cp-hint="' + key + '"]');
-                if (hint) hint.classList.toggle('done', cpPhotos[key].length > 0);
-            });
-        }
-        function cpNeeded(key) {
-            const conf = CP_PHOTO[key];
-            if (!conf.required) return false;
-            if (conf.required === 'unlessFail' && (document.getElementById(conf.sel).value || '').indexOf('❌') !== -1) return false;
-            return cpPhotos[key].length === 0;
-        }
-        function cpMissing() { return Object.keys(CP_PHOTO).filter(cpNeeded).map(k => CP_PHOTO[k].label.toLowerCase()); }
-        document.addEventListener('change', e => {
-            const t = e.target;
-            if (!(t.matches && t.matches('input[data-cp-input]'))) return;
-            const key = t.dataset.cpInput, file = t.files && t.files[0];
-            t.value = '';
-            if (!file) return;
-            if (!QC.auth.require()) return;
-            const conf = CP_PHOTO[key];
-            const label = conf.label + (conf.kind === 'document' ? ', стор. ' + (cpPhotos[key].length + 1) : '');
-            QC.snapshot(file, { kind: conf.kind, label: label }).then(photo => {
-                if (cpPhotos[key].length >= CP_MAX) { showToast('Максимум ' + CP_MAX + ' фото на точку', true); return; }
-                cpPhotos[key].push(photo); renderCpStrips(); showToast('Фото додано: ' + conf.label);
-            }).catch(err => showToast((err && err.message) || 'Не вдалося обробити фото', true));
-        });
-        document.addEventListener('click', e => {
-            const b = e.target.closest && e.target.closest('[data-cp-remove]');
-            if (b) { cpPhotos[b.dataset.cpRemove].splice(Number(b.dataset.i), 1); renderCpStrips(); }
-        });
-        function clearCpPhotos() { Object.keys(cpPhotos).forEach(k => { cpPhotos[k] = []; }); renderCpStrips(); }
-        function cpSummary() {
-            return Object.keys(CP_PHOTO).filter(k => cpPhotos[k].length).map(k => CP_PHOTO[k].label.toLowerCase() + ' ' + cpPhotos[k].length).join(', ') || 'немає';
-        }
-
-        // ==========================================================
-        //  ЗВІРКА З НАКЛАДНОЮ перед відправкою: до 20 с зі спінером. Довше,
-        //  збій чи офлайн — запис іде з «⏳ перевірка не виконана», сервер
-        //  довершить у черзі та надішле лист, якщо знайде розбіжності.
-        // ==========================================================
-        function showWait(text) { document.getElementById('waitText').textContent = text; const m = document.getElementById('waitModal'); m.classList.remove('hidden'); m.classList.add('flex'); }
-        function hideWait() { closeModal('waitModal'); }
-        function withDeadline(promise, ms, label) {
-            return new Promise((resolve, reject) => {
-                const t = setTimeout(() => reject(Object.assign(new Error(label || 'час вийшов'), { code: 'TIMEOUT' })), ms);
-                Promise.resolve(promise).then(v => { clearTimeout(t); resolve(v); }, e => { clearTimeout(t); reject(e); });
-            });
-        }
-        // null — контролер натиснув «Виправити»
-        async function runInvoiceCheck(fields) {
-            const started = Date.now();
-            if (invoice.state === 'recognizing' && invoicePromise) {
-                showWait('Чекаю розпізнавання накладної…');
-                try { await withDeadline(invoicePromise, INVOICE_WAIT_MS, 'розпізнавання триває довше 20 с'); }
-                catch (e) { hideWait(); return { status: 'pending', reason: e.code === 'TIMEOUT' ? 'розпізнавання не встигло' : (invoice.error || e.message) }; }
-            }
-            if (invoice.state !== 'ready') { hideWait(); return { status: 'pending', reason: invoice.error || 'накладну не розпізнано' }; }
-            const left = Math.max(3000, INVOICE_WAIT_MS - (Date.now() - started));
-            showWait('Звіряю з накладною ' + invoiceTitle(invoice.entry) + '…');
-            let res;
-            try {
-                res = await withDeadline(QC.request('checkAgainstInvoice', { invoiceId: invoice.id, supplier: fields.supplier, docNum: fields.docNum, product: fields.product, quantity: fields.quantity }, left), left, 'звірка триває довше 20 с');
-            } catch (e) {
-                hideWait();
-                return { status: 'pending', reason: e.code === 'TIMEOUT' ? 'звірка не встигла' : ((e && e.message) || 'збій звірки') };
-            }
-            hideWait();
-            if (res.ok) return { status: 'ok', lineIndex: res.lineIndex || 0 };
-            const comment = await askMismatch(res.mismatches || []);
-            if (comment === null) return null;
-            return { status: 'mismatch', lineIndex: res.lineIndex || 0, mismatches: res.mismatches || [], comment: comment };
-        }
-        let mismatchResolve = null;
-        function askMismatch(list) {
-            document.querySelector('#mismatchTable tbody').innerHTML = list.map(m =>
-                '<tr><td>' + escapeHtml(m.field) + '</td><td>' + escapeHtml(m.entered) + '</td><td>' + escapeHtml(m.invoice) + '</td></tr>').join('');
-            document.getElementById('mismatchComment').value = '';
-            const m = document.getElementById('mismatchModal'); m.classList.remove('hidden'); m.classList.add('flex');
-            return new Promise(resolve => { mismatchResolve = resolve; });
-        }
-        function mismatchFix() { closeModal('mismatchModal'); if (mismatchResolve) { const r = mismatchResolve; mismatchResolve = null; r(null); } }
-        function confirmMismatch() {
-            const c = document.getElementById('mismatchComment').value.trim();
-            if (!c) { showToast('Напишіть, чому дані вірні — без коментаря відправити не можна', true); return; }
-            closeModal('mismatchModal');
-            if (mismatchResolve) { const r = mismatchResolve; mismatchResolve = null; r(c); }
-        }
-        function invoiceCheckLabel(ch) {
-            if (!ch) return '⏳ не виконана';
-            if (ch.status === 'ok') return '✅ збігається' + (ch.lineIndex ? ' (рядок ' + ch.lineIndex + ')' : '');
-            if (ch.status === 'mismatch') return '⚠️ розбіжності: ' + ch.mismatches.map(m => m.field + ' — введено «' + m.entered + '», у накладній «' + m.invoice + '»').join('; ') + ' · коментар: ' + ch.comment;
-            return '⏳ не виконана' + (ch.reason ? ' (' + ch.reason + ')' : '');
-        }
-
-        async function initiateSend() {
-            if (!QC.auth.require()) return;
-            const emp = QC.auth.session().journalName;
-            const supplier = document.getElementById('inc-supplier').value;
-            const docNum = document.getElementById('inc-doc-num').value;
-            const category = document.getElementById('inc-category').value;
-            const product = document.getElementById('inc-product-input').value;
-            
-            const dtLocal  = document.getElementById('inc-datetime').value;
-            const prodDate = document.getElementById('inc-prod-date').value;
-            const expDate  = document.getElementById('inc-exp-date').value;
-
-            const missing = [];
-            if (!emp)      missing.push('Контролер');
-            if (!dtLocal)  missing.push('Дата та час');
-            if (!supplier) missing.push('Постачальник');
-            if (!docNum)   missing.push('№ документа');
-            if (!category) missing.push('Категорія');
-            if (!product)  missing.push('Товар');
-            // Контрольні точки тепер ОБОВ'ЯЗКОВІ: раніше запис міг піти
-            // з порожніми перевірками і виглядав як «все ОК».
-            ['check-transport','check-package','check-marking','check-docs','check-organoleptic'].forEach(id => {
-                const el = document.getElementById(id);
-                if (el && !el.value) {
-                    // шукаємо саме <label for>, бо select тепер прихований
-                    // і його попередній сусід — не підпис
-                    const lbl = document.querySelector('label[for="' + id + '"]') || el.previousElementSibling;
-                    missing.push(lbl ? lbl.textContent.trim() : id);
-                }
-            });
-            if (invoice.state === 'none') missing.push('Фото накладної');
-            if (missing.length) { showToast('Не заповнено: ' + missing.join(', '), true); return; }
-            const noPhotos = cpMissing();
-            if (noPhotos.length) { showToast('Не вистачає фото: ' + noPhotos.join('; ') + ' — без них запис не відправляється', true); return; }
-
-            // Логічні перевірки дат — раніше їх не було зовсім
-            if (prodDate && expDate && new Date(expDate) <= new Date(prodDate)) {
-                showToast('Дата придатності має бути пізніше дати виробництва', true); return;
-            }
-            if (prodDate && new Date(prodDate) > new Date()) {
-                showToast('Дата виробництва вказана в майбутньому — перевірте', true); return;
-            }
-            if (expDate && new Date(expDate) < new Date()) {
-                if (!confirm('Термін придатності товару вже минув.\nВсе одно записати приймання?')) return;
-            }
-
-            const trans = document.getElementById('check-transport').value;
-            const pack = document.getElementById('check-package').value;
-            const marking = document.getElementById('check-marking').value;
-            const docs = document.getElementById('check-docs').value;
-            const organoleptic = document.getElementById('check-organoleptic').value;
-
-            // Звірка з накладною: постачальник, № документа, товар (рядок підбирає ШІ), кількість
-            const invoiceCheck = await runInvoiceCheck({ supplier: supplier, docNum: docNum, product: product, quantity: document.getElementById('inc-qty').value });
-            if (invoiceCheck === null) return;      // «Виправити» — назад у форму
-
-            let alerts = "";
-            if(trans.includes('❌')) alerts += "\n🔴 ТРАНСПОРТ: Невідповідність";
-            if(pack.includes('❌')) alerts += "\n🔴 ПАКУВАННЯ: Пошкоджене";
-            if(marking.includes('❌')) alerts += "\n🔴 МАРКУВАННЯ: Помилка";
-            if(docs.includes('❌')) alerts += "\n🔴 ДОКУМЕНТИ: Відсутні/Помилка";
-            if(organoleptic.includes('❌')) alerts += "\n🔴 ОРГАНОЛЕПТИКА: Невідповідність";
-
-            let headerIcon = alerts ? "⚠️" : "📦";
-
-            const report = `${headerIcon} ЗВІТ QC Master: Вхідний контроль
-===========================
-👤 Контролер: ${emp}
-📅 Дата: ${document.getElementById('inc-datetime').value.replace('T', ' ')}
-🚛 Постачальник: ${supplier}
-📄 № Документа: ${docNum}
-
-📦 Товар: ${product}
-📂 Категорія: ${category}
-🔢 Партія: ${document.getElementById('inc-batch').value || '-'}
-⚖️ Кількість: ${document.getElementById('inc-qty').value || '-'}
-🏭 Дата вир.: ${document.getElementById('inc-prod-date').value || '-'}
-⏳ Придатний до: ${document.getElementById('inc-exp-date').value || '-'}
-
-🔍 Результати перевірки:
-   • Транспорт: ${trans}
-   • Пакування: ${pack}
-   • Маркування: ${marking}
-   • Документи: ${docs}
-   • Органолептика: ${organoleptic}
-
-📄 Накладна: ${invoice.state === 'ready' ? invoiceTitle(invoice.entry) : 'не розпізнана'} · перевірка: ${invoiceCheckLabel(invoiceCheck)}
-📷 Фото звіту: ${photos.count} шт. · точки: ${cpSummary()}
-
-💬 Коментар: ${document.getElementById('inc-comment').value}
-${alerts}
-===========================`;
-
-            pendingData = {
-                type: 'incoming',
-                // Раніше сюди йшов момент НАТИСКАННЯ кнопки, а не час приймання,
-                // який ввів контролер. Тепер у таблиці — фактичний час.
-                time: dtLocal ? fmtDateTime(new Date(dtLocal)) : fmtDateTime(new Date()),
-                supplier: supplier, docNum: docNum,
-                category: category, product: product,
-                batch: document.getElementById('inc-batch').value,
-                quantity: document.getElementById('inc-qty').value,
-                prodDate: document.getElementById('inc-prod-date').value,
-                expDate: document.getElementById('inc-exp-date').value,
-                checkTransport: trans, checkPackage: pack, checkMarking: marking,
-                checkDocs: docs, checkOrganoleptic: organoleptic,
-                comment: document.getElementById('inc-comment').value,
-                report: report,
-                files: photos.files,
-                // Накладна і фото точок (бекенд 3.1.0+): колонки U–AD, вкладення в лист, черга звірки
-                invoiceId: invoice.id || '',
-                invoicePhotoLink: invoice.photoLink || '',
-                invoicePhoto: (invoice.state !== 'ready' && invoice.photo) ? invoice.photo : null,   // не розпізнано тут — розпізнає сервер
-                invoiceCheck: invoiceCheck,
-                cpPhotos: { transport: cpPhotos.transport, package: cpPhotos.package, marking: cpPhotos.marking, docs: cpPhotos.docs, organoleptic: cpPhotos.organoleptic }
-            };
-
-            const size = QC.checkSize(pendingData);
-            if (!size.ok) {
-                showToast('Забагато даних (~' + size.mb + ' МБ). Видаліть частину фото.', true);
-                pendingData = null;
-                return;
-            }
-
-            document.getElementById('reportPreview').innerText = report;
-            document.getElementById('sendStatus').innerText = "";
-            document.getElementById('sendActions').style.display = 'flex';
-            document.getElementById('sendSpinner').classList.add('hidden');
-            document.getElementById('sendModal').classList.remove('hidden');
-            document.getElementById('sendModal').classList.add('flex');
-        }
-
-        function executeSend() {
-            return QC.submit(pendingData, {
-                status: 'sendStatus', actions: 'sendActions', spinner: 'sendSpinner', button: 'confirmSendBtn',
-                onDone: (how) => { bumpToday(how); clearDraft(); closeModal('sendModal'); performReset(); }
-            });
-        }
-
-        document.getElementById('confirmSendBtn').onclick = executeSend;
-
-
-
-        // ==========================================================
-        //  СЕГМЕНТОВАНІ КНОПКИ ПОВЕРХ <select>
-        //  На планшеті випадаючий список — тап, скрол, тап. Кнопка — один
-        //  тап, і відповідь видно не розгортаючи. Сам <select> лишається
-        //  в DOM і лишається джерелом істини.
-        // ==========================================================
-        function buildSegs(sel) {
-            const kind = sel.dataset.seg;                    // 'pf' або 'pick'
-            const box = document.createElement('div');
-            box.className = (kind === 'pf') ? 'cp-opts' : 'segs';
-            box.dataset.segFor = sel.id;
-
-            Array.from(sel.options).forEach(opt => {
-                if (!opt.value) return;                      // плейсхолдер не показуємо
-                const b = document.createElement('button');
-                b.type = 'button';
-                b.dataset.val = opt.value;
-                if (kind === 'pf') {
-                    b.className = opt.value.indexOf('❌') !== -1 ? 'fail' : 'pass';
-                    const dot = document.createElement('span');
-                    dot.className = 'dot';
-                    b.appendChild(dot);
-                }
-                const t = document.createElement('span');
-                t.textContent = opt.textContent.replace(/^[✅❌]\s*/, '');
-                b.appendChild(t);
-                b.onclick = () => {
-                    sel.value = (sel.value === opt.value && kind === 'pf') ? '' : opt.value;
-                    sel.dispatchEvent(new Event('change', { bubbles: true }));
-                    syncSeg(sel);   // у категорії в onchange інший обробник
-                };
-                box.appendChild(b);
-            });
-
-            sel.classList.add('hidden');
-            sel.insertAdjacentElement('afterend', box);
-        }
-
-        function syncSeg(sel) {
-            const box = document.querySelector('[data-seg-for="' + sel.id + '"]');
-            if (!box) return;
-            Array.from(box.children).forEach(b => {
-                b.classList.toggle('on', b.dataset.val === sel.value && sel.value !== '');
-            });
-        }
-
-        const SEG_SELECTS = Array.from(document.querySelectorAll('select[data-seg]'));
-        SEG_SELECTS.forEach(buildSegs);
-        function syncAllSegs() { SEG_SELECTS.forEach(syncSeg); }
-        buildCpStrips();
-        clearInvoice();
-        refreshSameBtn();
-
-        // Українське відмінювання: 1 точка / 2-4 точки / 5 точок,
-        // з винятком для 11-14. Дрібниця, але «5 точки» одразу видно.
+        function esc(v) { return String(v === null || v === undefined ? '' : v).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch])); }
+        function uid() { return (QC.uid ? QC.uid() : Date.now().toString(36) + Math.random().toString(36).slice(2)); }
+        function pad2(n) { return (n < 10 ? '0' : '') + n; }
+        function todayISO() { const d = new Date(); return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()); }
+        function todayDots() { const d = new Date(); return pad2(d.getDate()) + '.' + pad2(d.getMonth() + 1) + '.' + d.getFullYear(); }
+        function nowLocalInput() { const n = new Date(); n.setMinutes(n.getMinutes() - n.getTimezoneOffset()); return n.toISOString().slice(0, 16); }
+        function fmtQty(q, unit) { return (q === null || q === undefined || q === '') ? '' : String(q) + (unit ? ' ' + unit : ''); }
+        function norm(v) { return String(v === null || v === undefined ? '' : v).toLowerCase().replace(/\s+/g, '').replace(',', '.'); }
         function plural(n, one, few, many) {
             const m10 = n % 10, m100 = n % 100;
             if (m100 >= 11 && m100 <= 14) return many;
@@ -1956,179 +1328,812 @@ ${alerts}
             if (m10 >= 2 && m10 <= 4) return few;
             return many;
         }
+        function openModal(id) { $(id).classList.remove('hidden'); $(id).classList.add('flex'); }
+        function closeModal(id) { $(id).classList.add('hidden'); $(id).classList.remove('flex'); }
+        function productSource(category) { return QC.catalog.get(category) || (itemsDatabase[category] || []); }
+
+        // ---------- стан ----------
+        function emptyCheck() { return { state: 'none', sig: '', status: '', text: '', mismatches: [], extraction: null, error: '' }; }
+        function newState() {
+            return {
+                v: 1, ts: Date.now(), acceptanceId: uid(),
+                invoice: { state: 'none', id: '', photoLink: '', info: null, error: '' },
+                header: { datetime: nowLocalInput(), supplier: '', docNum: '', ai: {}, touched: {} },
+                transport: { check: '', photos: [] },
+                positions: [], comment: '', suggest: { rawBatchNext: null, today: '' }, matching: 'idle', matchError: ''
+            };
+        }
+        function newPosition(lineIndex, line) {
+            const q = line ? fmtQty(line['кількість'], line['од']) : '';
+            return {
+                key: uid(), lineIndex: lineIndex || 0, line: line || null, excluded: false, excludeReason: '',
+                category: '', product: '', batch: '', quantity: q, prodDate: '', expDate: '', mBatch: '', expNote: '',
+                checks: { package: '', marking: '', docs: '', organoleptic: '' }, comment: '',
+                marking: [], docs: [], cp: { package: [], organoleptic: [] },
+                ai: line ? { quantity: q || null } : {}, touched: {}, matchConfidence: '', check: emptyCheck()
+            };
+        }
+        let S = newState();
+        let invoicePhoto = null;        // знімок накладної (у чернетку не пишемо)
+        let invoicePromise = null;
+        const active = () => S.positions.filter(p => !p.excluded);
+        const posByKey = k => S.positions.find(p => p.key === k);
+        const docsAbsent = p => String(p.checks.docs).indexOf('❌') === 0 && p.docs.length === 0;
+
+        // ---------- чернетка ----------
+        let saveTimer = null;
+        function saveState() { clearTimeout(saveTimer); saveTimer = setTimeout(saveNow, 300); }
+        function saveNow() {
+            try {
+                const copy = JSON.parse(JSON.stringify(S, (k, v) => (k === 'data' || k === 'thumb' || k === 'promise') ? undefined : v));
+                const keep = list => (list || []).filter(x => x && x.link);
+                copy.transport.photos = keep(copy.transport.photos);
+                copy.positions.forEach(p => {
+                    p.marking = keep(p.marking); p.docs = keep(p.docs);
+                    p.cp.package = keep(p.cp.package); p.cp.organoleptic = keep(p.cp.organoleptic);
+                    if (p.check.state === 'running') p.check = emptyCheck();
+                });
+                if (copy.invoice.state === 'recognizing') copy.invoice.state = invoicePhoto ? 'failed' : 'none';
+                copy.ts = Date.now();
+                localStorage.setItem(STATE_KEY, JSON.stringify(copy));
+            } catch (e) { /* приватний режим / переповнення */ }
+        }
+        function clearDraft() { try { localStorage.removeItem(STATE_KEY); } catch (e) {} }
+        function restoreDraft() {
+            let d = null;
+            try { d = JSON.parse(localStorage.getItem(STATE_KEY) || 'null'); } catch (e) { return; }
+            if (!d || d.v !== 1) return;
+            if (Date.now() - d.ts > STATE_TTL_MS) { clearDraft(); return; }
+            if (!d.positions.length && !d.invoice.id && !d.header.supplier) { clearDraft(); return; }
+            if (!confirm('Знайдено незавершене приймання.\nВідновити його?\n\nФото, які ще не потрапили на сервер, у чернетці не зберігаються.')) { clearDraft(); return; }
+            S = Object.assign(newState(), d);
+            S.positions.forEach(p => { if (!p.check) p.check = emptyCheck(); });
+            renderAll();
+            S.positions.forEach(p => scheduleCheck(p));
+            showToast('Чернетку відновлено');
+        }
+
+        // ---------- накладні дня на цьому пристрої («Та сама накладна») ----------
+        function loadInvoices() {
+            try { const r = JSON.parse(localStorage.getItem(INVOICES_KEY) || 'null'); if (r && r.date === todayISO() && Array.isArray(r.list)) return r.list; } catch (e) {}
+            return [];
+        }
+        function storeInvoices(list) {
+            try { localStorage.setItem(INVOICES_KEY, JSON.stringify({ date: todayISO(), list: list.slice(0, 20) })); } catch (e) {}
+            refreshSameBtn();
+        }
+        function rememberInvoice(patch) {
+            const list = loadInvoices();
+            const i = list.findIndex(x => x.id === patch.id);
+            const entry = Object.assign(i >= 0 ? list[i] : { accepted: [] }, patch, { at: Date.now() });
+            if (i >= 0) list.splice(i, 1);
+            list.unshift(entry);
+            storeInvoices(list);
+        }
+        function refreshSameBtn() {
+            const n = loadInvoices().length;
+            $('invSameBtn').textContent = 'Та сама накладна' + (n ? ' (' + n + ')' : '');
+        }
+        function invoiceTitle(info) {
+            info = info || {};
+            return '№ ' + (info['номер'] || '?') + ' від ' + (info['дата'] || '?') + ', ' + (info['постачальник'] || 'постачальник не розпізнаний');
+        }
 
         // ==========================================================
-        //  ШЛЮЗ ПРИЙМАННЯ
-        //  Раніше контролер дізнавався результат лише з листа після
-        //  відправки. Тепер вердикт видно до неї.
+        //  НАКЛАДНА
         // ==========================================================
-        const GATE_POINTS = [
-            { id: 'check-transport',    tag: 'ТРАНСП' },
-            { id: 'check-package',      tag: 'ПАКУВ'  },
-            { id: 'check-marking',      tag: 'МАРКУВ' },
-            { id: 'check-docs',         tag: 'ДОКУМ'  },
-            { id: 'check-organoleptic', tag: 'ОРГАН'  }
-        ];
-
-        const gateRail = document.getElementById('gateRail');
-        GATE_POINTS.forEach(p => {
-            const s = document.createElement('div');
-            s.className = 'seg';
-            const i = document.createElement('i');
-            i.textContent = p.tag;
-            s.appendChild(i);
-            gateRail.appendChild(s);
-        });
-
-        let lastVerdict = null;
-        function renderGate() {
-            const segs = gateRail.children;
-            let done = 0;
-            const fails = [];
-
-            GATE_POINTS.forEach((p, i) => {
-                const v = (document.getElementById(p.id) || {}).value || '';
-                const cls = v ? (v.indexOf('❌') !== -1 ? 'fail' : 'pass') : '';
-                const had = segs[i].classList.contains('pass') || segs[i].classList.contains('fail');
-                segs[i].className = 'seg' + (cls ? ' ' + cls : '');
-                if (cls && !had) {
-                    segs[i].classList.add('just');
-                    setTimeout(() => segs[i].classList.remove('just'), 360);
-                }
-                if (v) done++;
-                if (v.indexOf('❌') !== -1) {
-                    const lbl = document.querySelector('label[for="' + p.id + '"]');
-                    fails.push(lbl ? lbl.textContent.trim() : p.tag);
-                }
-            });
-
-            const nextEmpty = GATE_POINTS.findIndex(p => !((document.getElementById(p.id) || {}).value));
-            if (nextEmpty >= 0) segs[nextEmpty].classList.add('cur');
-
-            const word = document.getElementById('verdictWord');
-            const meta = document.getElementById('verdictMeta');
-            const rim  = document.getElementById('gateRim');
-            const send = document.getElementById('mainSend');
-            const flagBox = document.getElementById('gateFlags');
-
-            meta.innerHTML = 'пройдено <b class="mono">' + done + '/5</b> контрольних точок';
-
-            const verdict = (done < 5) ? 'idle' : (fails.length ? 'bad' : 'ok');
-
-            if (verdict === 'idle') {
-                const left = 5 - done;
-                word.className = 'word idle'; word.textContent = 'ОЧІКУЄ';
-                rim.className = 'rim';
-                send.className = 'send'; send.disabled = true;
-                send.textContent = 'Заповніть ' + left + ' ' + plural(left, 'точку', 'точки', 'точок');
-            } else if (verdict === 'ok') {
-                word.className = 'word ok'; word.textContent = 'ПРИЙНЯТО';
-                rim.className = 'rim ok';
-                send.className = 'send'; send.disabled = false;
-                send.textContent = 'Записати приймання';
-            } else {
-                word.className = 'word bad'; word.textContent = 'ВІДХИЛЕНО';
-                rim.className = 'rim bad';
-                send.className = 'send bad'; send.disabled = false;
-                send.textContent = 'Записати невідповідність';
-            }
-
-            if (verdict !== lastVerdict) {
-                if (lastVerdict !== null) {
-                    word.classList.add('just');
-                    setTimeout(() => word.classList.remove('just'), 400);
-                    if (verdict !== 'idle') {
-                        send.classList.add('ready');
-                        setTimeout(() => send.classList.remove('ready'), 5000);
-                    }
-                }
-                lastVerdict = verdict;
-            }
-
-            flagBox.innerHTML = '';
-            fails.forEach((t, i) => {
-                const f = document.createElement('span');
-                f.className = 'flag';
-                f.style.animationDelay = (i * 0.05) + 's';
-                f.textContent = t;
-                flagBox.appendChild(f);
+        function onInvoiceShot(input) {
+            const file = input.files && input.files[0];
+            input.value = '';
+            if (!file || !QC.auth.require()) return;
+            QC.snapshot(file, { kind: 'document', label: 'Накладна' }).then(photo => {
+                invoicePhoto = photo;
+                S.invoice = { state: 'recognizing', id: '', photoLink: '', info: null, error: '' };
+                renderInvoice(); renderGate(); saveState();
+                invoicePromise = QC.request('recognizeInvoice', { photo: photo }, 90000).then(r => {
+                    if (invoicePhoto !== photo) return;
+                    applyInvoice(r.invoiceId, r.invoice || {}, r.photoLink || '', r.suggest || {}, null);
+                    rememberInvoice({ id: r.invoiceId, info: slimInfo(r.invoice || {}), photoLink: r.photoLink || '', suggest: r.suggest || {} });
+                    matchLines();
+                }).catch(err => {
+                    if (invoicePhoto !== photo) return;
+                    S.invoice.state = 'failed'; S.invoice.error = (err && err.message) || 'збій';
+                    renderInvoice(); renderGate(); saveState();
+                });
+            }).catch(err => showToast((err && err.message) || 'Не вдалося обробити фото', true));
+        }
+        function slimInfo(info) {
+            return { 'номер': info['номер'], 'дата': info['дата'], 'постачальник': info['постачальник'], 'номер_ттн': info['номер_ттн'], 'тип_документа': info['тип_документа'],
+                     'рядки': (info['рядки'] || []).map(l => ({ 'назва': l['назва'], 'код_артикул': l['код_артикул'], 'кількість': l['кількість'], 'од_виміру': l['од_виміру'] })) };
+        }
+        function setHeaderFromAi(field, value) {
+            value = value ? String(value).trim() : '';
+            S.header.ai[field] = value || null;
+            if (value && !S.header.touched[field]) S.header[field] = value;
+        }
+        function applyInvoice(id, info, link, suggest, matches, accepted) {
+            S.invoice = { state: 'ready', id: id, photoLink: link, info: info, error: '' };
+            S.suggest = { rawBatchNext: suggest.rawBatchNext || null, today: suggest.today || todayDots() };
+            setHeaderFromAi('supplier', info['постачальник']);
+            setHeaderFromAi('docNum', info['номер'] || info['номер_ттн']);
+            // позиції з попередньої накладної замінюємо, додані вручну лишаються
+            const manual = S.positions.filter(p => !p.lineIndex);
+            const lines = info['рядки'] || [];
+            S.positions = lines.map((l, i) => newPosition(i + 1, { 'назва': l['назва'], 'код': l['код_артикул'], 'кількість': l['кількість'], 'од': l['од_виміру'] })).concat(manual);
+            (accepted || []).forEach(n => { const p = S.positions.find(x => x.lineIndex === n); if (p) { p.excluded = true; p.excludeReason = 'прийнято раніше'; } });
+            S.matching = 'idle';
+            if (matches) { applyMatches(matches); S.matching = 'done'; }
+            assignBatches(); renderAll(); saveState();
+            if (!lines.length) showToast('ШІ не знайшов у накладній жодного рядка. Додайте позиції вручну.', true);
+        }
+        function matchLines() {
+            if (!S.invoice.id) return;
+            const id = S.invoice.id;
+            S.matching = 'running'; renderInvoice();
+            QC.request('matchInvoiceLines', { invoiceId: id }, 60000).then(r => {
+                if (S.invoice.id !== id) return;
+                applyMatches(r.matches || []);
+                S.matching = 'done';
+                rememberInvoice({ id: id, matches: r.matches || [] });
+                assignBatches(); renderAll(); saveState();
+                S.positions.forEach(p => scheduleCheck(p));
+            }).catch(err => {
+                if (S.invoice.id !== id) return;
+                S.matching = 'failed'; S.matchError = (err && err.message) || 'збій';
+                renderInvoice();
             });
         }
+        function applyMatches(matches) {
+            matches.forEach(m => {
+                const p = S.positions.find(x => x.lineIndex === m.line);
+                if (!p) return;
+                p.ai.category = m.category || null; p.ai.product = m.product || null; p.matchConfidence = m.confidence || '';
+                if (!p.touched.category && m.category) p.category = m.category;
+                if (!p.touched.product && m.product) p.product = m.product;
+            });
+        }
+        // Партія: сировина — наступний внутрішній номер по порядку, тара — дата приймання, етикетка — партія з маркування (ШІ)
+        function assignBatches() {
+            let n = S.suggest.rawBatchNext ? Number(S.suggest.rawBatchNext) : null;
+            active().forEach(p => {
+                if (p.touched.batch) {
+                    if (p.category === 'raw' && /^\d+$/.test(p.batch) && n !== null && Number(p.batch) >= n) n = Number(p.batch) + 1;
+                    return;
+                }
+                if (p.category === 'raw') p.batch = n !== null ? String(n++) : '';
+                else if (p.category === 'packaging') p.batch = S.suggest.today || todayDots();
+                else if (p.category === 'label') p.batch = p.mBatch || '';
+                else p.batch = '';
+                if (p.category === 'label') p.ai.batch = p.mBatch || null; else delete p.ai.batch;
+            });
+        }
+        function clearInvoice() {
+            invoicePhoto = null; invoicePromise = null;
+            S.invoice = { state: 'none', id: '', photoLink: '', info: null, error: '' };
+            renderInvoice(); renderGate(); saveState();
+        }
+        function openSameInvoice() {
+            const list = loadInvoices();
+            if (!list.length) { showToast('Сьогодні на цьому пристрої ще не розпізнано жодної накладної', true); return; }
+            const box = $('sameInvoiceList');
+            box.innerHTML = '';
+            list.forEach(e => {
+                const b = document.createElement('button'); b.type = 'button'; b.className = 'inv-pick';
+                const lines = (e.info && e.info['рядки'] || []).length;
+                b.innerHTML = '<b>' + esc(invoiceTitle(e.info)) + '</b><span>рядків: ' + lines + (e.accepted && e.accepted.length ? ' · прийнято раніше: ' + e.accepted.length : '') +
+                    ' · ' + new Date(e.at).toLocaleTimeString('uk-UA', { hour: '2-digit', minute: '2-digit' }) + '</span>';
+                b.onclick = () => { closeModal('sameInvoiceModal'); pickInvoice(e); };
+                box.appendChild(b);
+            });
+            openModal('sameInvoiceModal');
+        }
+        function pickInvoice(e) {
+            invoicePhoto = null; invoicePromise = null;
+            applyInvoice(e.id, e.info || {}, e.photoLink || '', e.suggest || {}, e.matches || null, e.accepted || []);
+            if (!e.matches) matchLines(); else S.positions.forEach(p => scheduleCheck(p));
+            showToast('Та сама накладна ' + invoiceTitle(e.info) + ' — нове фото не потрібне');
+        }
+
+        // ==========================================================
+        //  ПЕРЕВІРКА ДОКУМЕНТІВ ПОЗИЦІЇ (ШІ на сервері, одразу після знімка)
+        // ==========================================================
+        const sigOf = list => list.map(x => x.id || x.link).join('|');
+        const checkSig = p => [sigOf(p.marking), docsAbsent(p) ? 'absent' : sigOf(p.docs), p.product, p.lineIndex, S.invoice.id].join('#');
+        const checkReady = p => !p.excluded && p.marking.length > 0 && (p.docs.length > 0 || docsAbsent(p));
+        const refs = list => list.map(x => x.link ? { link: x.link } : { name: x.name, type: x.type, data: x.data });
+        const checkTimers = {};
+        function scheduleCheck(p) {
+            clearTimeout(checkTimers[p.key]);
+            if (!checkReady(p)) { if (p.check.state !== 'running' && p.check.state !== 'none') { p.check = emptyCheck(); fillAi(p); } return; }
+            if (p.check.state === 'done' && p.check.sig === checkSig(p)) return;
+            checkTimers[p.key] = setTimeout(() => runCheck(p), 600);
+        }
+        function runCheck(p) {
+            if (!checkReady(p)) return Promise.resolve();
+            const sig = checkSig(p);
+            if (p.check.state === 'done' && p.check.sig === sig) return Promise.resolve();
+            if (p.check.state === 'running') return p.check.promise;
+            const marking = p.marking.slice(), docs = docsAbsent(p) ? [] : p.docs.slice();
+            const idx = S.positions.indexOf(p) + 1;
+            p.check = Object.assign(emptyCheck(), { state: 'running', sig: sig });
+            fillAi(p); renderGate();
+            const prom = QC.request('checkPosition', {
+                invoiceId: S.invoice.id || '', lineIndex: p.lineIndex, position: idx, product: p.product,
+                prodDate: p.prodDate, expDate: p.expDate, docsAbsent: docsAbsent(p), marking: refs(marking), docs: refs(docs)
+            }, 90000).then(r => {
+                marking.forEach((ph, i) => { if (!ph.link && r.marking && r.marking[i]) ph.link = r.marking[i]; });
+                docs.forEach((ph, i) => { if (!ph.link && r.docs && r.docs[i]) ph.link = r.docs[i]; });
+                p.check = Object.assign(emptyCheck(), { state: 'done', sig: sig, status: r.check.status, text: r.check.text, mismatches: r.check.mismatches || [], extraction: r.extraction });
+                applyCheck(p, r.suggest || {});
+            }).catch(err => {
+                p.check = Object.assign(emptyCheck(), { state: 'failed', sig: sig, error: (err && err.message) || 'збій' });
+            }).then(() => {
+                if (!S.positions.includes(p)) return;
+                fillCard(p); renderGate(); saveState();
+                if (checkSig(p) !== sig) scheduleCheck(p);       // фото змінили, поки ШІ думав
+            });
+            p.check.promise = prom;
+            return prom;
+        }
+        // Дані з маркування / документа і попередні позначки точок «Маркування» і «Документи»
+        function applyCheck(p, s) {
+            p.mBatch = s.batch || ''; p.expNote = s.expNote || '';
+            if (s.prodDate) { p.ai.prodDate = s.prodDate; if (!p.touched.prodDate) p.prodDate = s.prodDate; }
+            if (s.expDate) { p.ai.expDate = s.expDate; if (!p.touched.expDate) p.expDate = s.expDate; }
+            if (p.category === 'label') { p.ai.batch = s.batch || null; if (!p.touched.batch && s.batch) p.batch = s.batch; }
+            const v = cpFromCheck(p);
+            ['marking', 'docs'].forEach(k => {
+                if (v[k] === undefined) return;
+                p.ai[k] = v[k];
+                if (!p.touched[k]) p.checks[k] = v[k];
+            });
+        }
+        function cpFromCheck(p) {
+            const c = p.check, absent = docsAbsent(p);
+            if (c.status === 'ok') return absent ? { marking: CP.marking.opts[0] } : { marking: CP.marking.opts[0], docs: CP.docs.opts[0] };
+            if (c.status !== 'mismatch') return {};          // «не вдалося звірити» — вирішує контролер
+            const mm = c.mismatches || [];
+            const has = who => mm.some(m => m['що'] === who || m['докА'] === who || m['докБ'] === who);
+            const out = {};
+            if (has('маркування')) out.marking = CP.marking.opts[1];
+            if (!absent && has('документ якості')) out.docs = CP.docs.opts[1];
+            if (!mm.length && absent) out.marking = CP.marking.opts[0];   // лише «документ відсутній»
+            if (mm.length && !out.marking && !out.docs) { out.marking = CP.marking.opts[1]; if (!absent) out.docs = CP.docs.opts[1]; }
+            return out;
+        }
+
+        // ==========================================================
+        //  ПРАВКИ КОНТРОЛЕРА: що змінено відносно ШІ — «було → стало»
+        // ==========================================================
+        const CAT_NAME = c => (CATS.find(x => x[0] === c) || [c, c])[1];
+        function editValue(field, v) {
+            if (v === null || v === undefined) return '';
+            if (field === 'category') return CAT_NAME(v);
+            if (field === 'prodDate' || field === 'expDate') { const m = String(v).match(/^(\d{4})-(\d{2})-(\d{2})$/); return m ? m[3] + '.' + m[2] + '.' + m[1] : String(v); }
+            return String(v);
+        }
+        function isEdited(aiVal, now) { return aiVal !== null && aiVal !== undefined && norm(aiVal) !== norm(now); }
+        function headerEdits() {
+            return ['supplier', 'docNum'].filter(f => isEdited(S.header.ai[f], S.header[f]))
+                .map(f => ({ field: LABELS[f], ai: S.header.ai[f], now: S.header[f] }));
+        }
+        function positionEdits(p) {
+            const out = [];
+            ['category', 'product', 'quantity', 'batch', 'prodDate', 'expDate'].forEach(f => {
+                if (isEdited(p.ai[f], p[f])) out.push({ field: LABELS[f], ai: editValue(f, p.ai[f]), now: editValue(f, p[f]) });
+            });
+            ['marking', 'docs'].forEach(f => {
+                if (isEdited(p.ai[f], p.checks[f])) out.push({ field: LABELS[f], ai: p.ai[f], now: p.checks[f] });
+            });
+            return out;
+        }
+
+        // ==========================================================
+        //  РЕНДЕР
+        // ==========================================================
+        function aiTag(aiVal, now) {
+            if (aiVal === null || aiVal === undefined) return '';
+            return isEdited(aiVal, now) ? '<i class="ai-tag edited" title="ШІ: ' + esc(aiVal) + '">змінено</i>' : '<i class="ai-tag">ШІ</i>';
+        }
+        function renderInvoice() {
+            const st = $('invStatus'), box = $('invBox'), inv = S.invoice;
+            let text = 'Фото ще немає. Без нього приймання не відправляється.', mood = '';
+            if (inv.state === 'recognizing') { text = 'Розпізнаю накладну… Можна відмітити транспорт.'; mood = 'busy'; }
+            else if (inv.state === 'ready') {
+                const lines = (inv.info && inv.info['рядки'] || []).length;
+                text = '✅ Накладна ' + invoiceTitle(inv.info) + ' · рядків: ' + lines;
+                if (S.matching === 'running') text += ' · підбираю товари з довідника…';
+                if (S.matching === 'failed') text += ' · товари з довідника не підібрано (' + S.matchError + '), оберіть вручну';
+                mood = 'ok';
+            } else if (inv.state === 'failed') {
+                text = '⚠️ Не розпізнано: ' + inv.error + '. Заповніть шапку і додайте позиції вручну — сервер розпізнає накладну пізніше.'; mood = 'bad';
+            }
+            st.textContent = text; st.className = 'inv-status' + (mood ? ' ' + mood : '');
+            box.classList.toggle('ok', inv.state === 'ready'); box.classList.toggle('busy', inv.state === 'recognizing'); box.classList.toggle('bad', inv.state === 'failed');
+            const prev = $('invPreview');
+            if (invoicePhoto) { prev.querySelector('img').src = invoicePhoto.data; prev.classList.remove('hidden'); }
+            else { prev.querySelector('img').removeAttribute('src'); prev.classList.add('hidden'); }
+            fillHeader();
+        }
+        function fillHeader() {
+            const set = (id, v) => { const el = $(id); if (el && document.activeElement !== el && el.value !== v) el.value = v || ''; };
+            set('inc-datetime', S.header.datetime); set('inc-supplier', S.header.supplier); set('inc-doc-num', S.header.docNum);
+            $('tagSupplier').innerHTML = aiTag(S.header.ai.supplier, S.header.supplier);
+            $('tagDocNum').innerHTML = aiTag(S.header.ai.docNum, S.header.docNum);
+            const info = S.invoice.info || {};
+            $('invMeta').textContent = S.invoice.state === 'ready'
+                ? [info['тип_документа'], info['дата'] ? 'від ' + info['дата'] : '', info['єдрпоу_постачальника'] ? 'ЄДРПОУ ' + info['єдрпоу_постачальника'] : ''].filter(Boolean).join(' · ')
+                : '';
+            segState('transport', S.transport.check);
+            renderStrip($('trShots'), S.transport.photos, 'transport', null, false);
+        }
+        function cpButtons(name, value, key) {
+            return '<div class="cp-opts" data-cp="' + name + '"' + (key ? ' data-key="' + key + '"' : '') + '>' + CP[name].opts.map(o =>
+                '<button type="button" class="' + (o.indexOf('❌') === 0 ? 'fail' : 'pass') + (o === value ? ' on' : '') + '" data-val="' + esc(o) + '"><span class="dot"></span><span>' +
+                esc(o.replace(/^[✅❌]\s*/, '')) + '</span></button>').join('') + '</div>';
+        }
+        function segState(name, value, root) {
+            (root || document).querySelectorAll('.cp-opts[data-cp="' + name + '"] button').forEach(b => b.classList.toggle('on', b.dataset.val === value));
+        }
+        function renderStrip(box, list, kind, key, need) {
+            if (!box) return;
+            let html = '';
+            list.forEach((ph, i) => {
+                html += '<div class="shot">' + (ph.thumb || ph.data ? '<img src="' + (ph.thumb || ph.data) + '" alt="">' : '<span class="saved">📎<br>на сервері</span>') +
+                    '<button type="button" class="x" data-photo-remove="' + kind + '" data-i="' + i + '"' + (key ? ' data-key="' + key + '"' : '') + ' title="Видалити">✕</button></div>';
+            });
+            if (list.length < MAX_SHOTS) {
+                html += '<label class="shot add' + (need ? ' need' : '') + '"><span class="plus">📷</span>' + (list.length ? 'ще' : 'фото') +
+                    '<input type="file" accept="image/*" capture="environment" class="hidden" data-photo-input="' + kind + '"' + (key ? ' data-key="' + key + '"' : '') + '></label>';
+            }
+            box.innerHTML = html;
+        }
+        function lineText(p) {
+            if (!p.line) return 'Додано вручну — у накладній цієї позиції немає.';
+            const l = p.line;
+            return 'У накладній: «' + (l['назва'] || '—') + '»' + (l['кількість'] !== null && l['кількість'] !== undefined ? ' · ' + fmtQty(l['кількість'], l['од']) : '') + (l['код'] ? ' · код ' + l['код'] : '');
+        }
+        function posHead(p, n, btn) {
+            return '<div class="pos-h"><span class="pos-n">' + pad2(n) + '</span><span class="pos-title">Позиція ' + n + (p.lineIndex ? ' · рядок ' + p.lineIndex : '') + '</span>' + btn + '</div>' +
+                '<div class="pos-line">' + esc(lineText(p)) + '</div>';
+        }
+        function cardHtml(p, n) {
+            const k = p.key;
+            if (p.excluded) {
+                return '<section class="panel pos excluded" data-key="' + k + '"><div class="pad">' +
+                    posHead(p, n, '<button type="button" class="pos-act" data-act="restore">Приймаємо</button>') +
+                    '<div class="hint">Не входить у приймання. Причина піде в лист:</div>' +
+                    '<input class="field" data-f="excludeReason" placeholder="напр.: не стосується QC, прийнято раніше, повернено" value="' + esc(p.excludeReason) + '">' +
+                    '</div></section>';
+            }
+            return '<section class="panel pos" data-key="' + k + '"><div class="pad">' +
+                posHead(p, n, p.lineIndex ? '<button type="button" class="pos-act" data-act="exclude">Не приймаємо</button>' : '<button type="button" class="pos-act" data-act="remove">Прибрати</button>') +
+                '<div class="row"><label class="lab">Категорія <span class="req">*</span> <span data-tag="category"></span></label><div class="segs" data-seg="category">' +
+                CATS.map(c => '<button type="button" data-val="' + c[0] + '">' + c[1] + '</button>').join('') + '</div></div>' +
+                '<div class="row"><label class="lab">Товар з довідника <span class="req">*</span> <span data-tag="product"></span></label>' +
+                '<input class="field" data-f="product" list="dl-' + k + '" autocomplete="off" placeholder="Назва або артикул"><datalist id="dl-' + k + '"></datalist>' +
+                '<div class="hint" data-hint="product"></div></div>' +
+                '<div class="row duo"><div><label class="lab">Кількість <span data-tag="quantity"></span></label><input class="field mono" data-f="quantity" placeholder="кг / шт"></div>' +
+                '<div><label class="lab">Партія (наша) <span data-tag="batch"></span></label><input class="field mono" data-f="batch" placeholder="№ / дата"><div class="hint" data-hint="batch"></div></div></div>' +
+                '<div class="row"><label class="lab">📷 Маркування на упаковці <span class="req">*</span></label><div class="cp-shots" data-strip="marking"></div>' +
+                '<div class="hint">Видно партію виробника і дати. До 3 фото.</div></div>' +
+                '<div class="row"><label class="lab">📷 Документ якості <span class="req">*</span></label><div class="cp-shots" data-strip="docs"></div>' +
+                '<div class="hint" data-hint="docs">Сертифікат / посвідчення якості, до 3 сторінок. Немає документа — позначте нижче «❌ Відсутні».</div><div class="same-docs" data-same></div></div>' +
+                '<div class="ai-box" data-ai></div>' +
+                '<div class="row duo"><div><label class="lab">Вироблено <span data-tag="prodDate"></span></label><input class="field mono" type="date" data-f="prodDate"></div>' +
+                '<div><label class="lab">Придатний до <span data-tag="expDate"></span></label><input class="field mono" type="date" data-f="expDate"><div class="hint" data-hint="exp"></div></div></div>' +
+                POS_CPS.map(name => '<div class="cp"><div class="cp-h"><span class="cp-t">' + CP[name].label + ' <span class="req">*</span></span><span data-tag="' + name + '"></span></div>' +
+                    cpButtons(name, p.checks[name], k) +
+                    (name === 'package' || name === 'organoleptic' ? '<div class="cp-shots-wrap"><div class="cp-shots" data-strip="cp-' + name + '"></div></div>' : '') + '</div>').join('') +
+                '<div class="row" style="margin-top:12px"><textarea class="field" data-f="comment" rows="2" placeholder="Коментар до позиції (за потреби)"></textarea></div>' +
+                '</div></section>';
+        }
+        function renderPositions() {
+            const box = $('positions');
+            box.innerHTML = S.positions.map((p, i) => cardHtml(p, i + 1)).join('');
+            S.positions.forEach(fillCard);
+            $('posEmpty').classList.toggle('hidden', S.positions.length > 0);
+            $('posCount').textContent = S.positions.length ? active().length + ' з ' + S.positions.length : '';
+        }
+        function cardOf(p) { return document.querySelector('.pos[data-key="' + p.key + '"]'); }
+        function fillCard(p) {
+            const el = cardOf(p);
+            if (!el) return;
+            if (p.excluded) { const r = el.querySelector('[data-f="excludeReason"]'); if (r && document.activeElement !== r) r.value = p.excludeReason || ''; return; }
+            const set = (f, v) => { const i = el.querySelector('[data-f="' + f + '"]'); if (i && document.activeElement !== i && i.value !== (v || '')) i.value = v || ''; };
+            ['product', 'quantity', 'batch', 'prodDate', 'expDate', 'comment'].forEach(f => set(f, p[f]));
+            el.querySelectorAll('.segs[data-seg="category"] button').forEach(b => b.classList.toggle('on', b.dataset.val === p.category));
+            const dl = el.querySelector('datalist');
+            if (dl && dl.dataset.cat !== p.category) {
+                dl.dataset.cat = p.category;
+                dl.innerHTML = p.category ? productSource(p.category).map(x => '<option value="' + esc(x) + '">').join('') : '';
+            }
+            const tag = (f, aiVal, now) => { const t = el.querySelector('[data-tag="' + f + '"]'); if (t) t.innerHTML = aiTag(aiVal, now); };
+            tag('category', p.ai.category ? CAT_NAME(p.ai.category) : p.ai.category, CAT_NAME(p.category));
+            ['product', 'quantity', 'batch', 'prodDate', 'expDate'].forEach(f => tag(f, p.ai[f], p[f]));
+            tag('marking', p.ai.marking, p.checks.marking); tag('docs', p.ai.docs, p.checks.docs);
+            POS_CPS.forEach(name => segState(name, p.checks[name], el));
+            const ph = el.querySelector('[data-hint="product"]');
+            ph.textContent = !p.category ? 'Спершу категорія' : (p.ai.product && !isEdited(p.ai.product, p.product) ? 'Підібрав ШІ' + (p.matchConfidence ? ' (впевненість: ' + p.matchConfidence + ')' : '') + ' — перевірте'
+                : (p.lineIndex && S.matching === 'running' ? 'ШІ підбирає товар з довідника…' : (p.lineIndex && p.ai.product === null ? 'ШІ не знайшов такого товару в довіднику — оберіть вручну' : '')));
+            const bh = el.querySelector('[data-hint="batch"]');
+            bh.textContent = p.touched.batch ? '' : (p.category === 'raw' && p.batch ? 'наступний номер після останнього в журналі' : (p.category === 'packaging' ? 'дата приймання' : (p.category === 'label' ? (p.batch ? 'з маркування (ШІ)' : 'з маркування — після фото') : '')));
+            el.querySelector('[data-hint="exp"]').textContent = p.expNote && !p.touched.expDate ? p.expNote : '';
+            renderStrip(el.querySelector('[data-strip="marking"]'), p.marking, 'marking', p.key, !p.marking.length);
+            renderStrip(el.querySelector('[data-strip="docs"]'), p.docs, 'docs', p.key, !p.docs.length && !docsAbsent(p));
+            el.querySelector('[data-hint="docs"]').classList.toggle('done', docsAbsent(p));
+            if (docsAbsent(p)) el.querySelector('[data-hint="docs"]').textContent = 'Документа якості немає — фото не потрібне, у звірці буде «❌ документ якості відсутній».';
+            ['package', 'organoleptic'].forEach(n => renderStrip(el.querySelector('[data-strip="cp-' + n + '"]'), p.cp[n], 'cp-' + n, p.key, false));
+            const others = S.positions.filter(o => o !== p && !o.excluded && o.docs.length);
+            el.querySelector('[data-same]').innerHTML = !p.docs.length && others.length
+                ? '↺ той самий документ, що в позиції: ' + others.map(o => '<button type="button" data-act="same-docs" data-from="' + o.key + '">' + (S.positions.indexOf(o) + 1) + '</button>').join('')
+                : '';
+            fillAi(p);
+        }
+        function fillAi(p) {
+            const el = cardOf(p);
+            const box = el && el.querySelector('[data-ai]');
+            if (!box) return;
+            const c = p.check;
+            let cls = '', html = '';
+            if (c.state === 'running') { cls = 'busy'; html = 'ШІ перевіряє маркування і документ якості…'; }
+            else if (c.state === 'done') {
+                cls = c.status === 'ok' ? 'ok' : (c.status === 'warn' ? 'warn' : 'bad');
+                html = esc(c.text) + (p.mBatch ? '<br><span class="muted">Партія виробника: <b>' + esc(p.mBatch) + '</b></span>' : '');
+                if (c.sig !== checkSig(p)) html += '<br><span class="muted">Фото змінено — перевіряю ще раз…</span>';
+            } else if (c.state === 'failed') { cls = 'warn'; html = '⏳ ШІ не відповів (' + esc(c.error) + '). Запис піде з «⏳», сервер звірить пізніше.'; }
+            else if (!p.marking.length) html = 'Сфотографуйте маркування і документ якості — ШІ звірить їх із накладною і заповнить дати.';
+            box.className = 'ai-box' + (cls ? ' ' + cls : '');
+            box.innerHTML = html;
+        }
+        function renderAll() { renderInvoice(); renderPositions(); renderGate(); $('inc-comment').value = S.comment || ''; }
+
+        // ---------- шлюз ----------
+        function posMissing(p) {
+            const m = [];
+            if (!p.category) m.push('категорія');
+            if (!p.product) m.push('товар');
+            if (!p.marking.length) m.push('фото маркування');
+            if (!p.docs.length && !docsAbsent(p)) m.push('фото документа якості');
+            POS_CPS.forEach(n => { if (!p.checks[n]) m.push(CP[n].label.toLowerCase()); });
+            return m;
+        }
+        let lastVerdict = null;
+        function renderGate() {
+            const rail = $('gateRail'), list = active();
+            const segs = [{ tag: 'ТРАНСП', cls: S.transport.check ? (S.transport.check.indexOf('❌') === 0 ? 'fail' : 'pass') : '' }];
+            const flags = [];
+            if (S.transport.check.indexOf('❌') === 0) flags.push('Транспорт ❌');
+            let ready = 0, running = 0;
+            list.forEach(p => {
+                const n = S.positions.indexOf(p) + 1;
+                const bad = POS_CPS.some(c => String(p.checks[c]).indexOf('❌') === 0) || (p.check.state === 'done' && p.check.status === 'mismatch');
+                const done = !posMissing(p).length;
+                if (done) ready++;
+                if (p.check.state === 'running') running++;
+                segs.push({ tag: 'П' + n, cls: bad ? 'fail' : (done ? 'pass' : '') });
+                POS_CPS.forEach(c => { if (String(p.checks[c]).indexOf('❌') === 0) flags.push('П' + n + ' · ' + CP[c].label.split(' ')[0].toLowerCase() + ' ❌'); });
+                if (p.check.state === 'done' && p.check.status !== 'ok') flags.push('П' + n + ' · ШІ: ' + p.check.text.slice(0, 60));
+            });
+            rail.innerHTML = segs.map(s => '<div class="seg' + (s.cls ? ' ' + s.cls : '') + '"><i>' + esc(s.tag) + '</i></div>').join('');
+            const word = $('verdictWord'), meta = $('verdictMeta'), rim = $('gateRim'), send = $('mainSend');
+            meta.innerHTML = list.length ? 'готово <b class="mono">' + ready + '/' + list.length + '</b> ' + plural(list.length, 'позиція', 'позиції', 'позицій') : 'позицій ще немає';
+            const anyBad = segs.some(s => s.cls === 'fail');
+            const complete = list.length && ready === list.length && S.transport.check && S.invoice.state !== 'none';
+            const verdict = running ? 'warn' : (anyBad ? 'bad' : (complete ? 'ok' : 'idle'));
+            word.className = 'word ' + verdict;
+            word.textContent = { idle: 'ОЧІКУЄ', warn: 'ПЕРЕВІРКА ШІ', ok: 'ПРИЙНЯТО', bad: 'Є НЕВІДПОВІДНОСТІ' }[verdict];
+            rim.className = 'rim' + (verdict === 'ok' ? ' ok' : (verdict === 'bad' ? ' bad' : ''));
+            if (verdict !== lastVerdict && lastVerdict !== null) { word.classList.add('just'); setTimeout(() => word.classList.remove('just'), 400); }
+            lastVerdict = verdict;
+            send.disabled = S.invoice.state === 'none' && !S.positions.length;
+            send.className = 'send' + (anyBad ? ' bad' : '');
+            send.textContent = send.disabled ? 'Сфотографуйте накладну' : 'Відправити · ' + list.length + ' поз.';
+            $('gateFlags').innerHTML = flags.slice(0, 8).map((t, i) => '<span class="flag" style="animation-delay:' + (i * 0.05) + 's">' + esc(t) + '</span>').join('');
+        }
+
+        // ==========================================================
+        //  ПОДІЇ
+        // ==========================================================
+        function photoListOf(p, kind) {
+            if (kind === 'transport') return S.transport.photos;
+            if (kind === 'marking') return p.marking;
+            if (kind === 'docs') return p.docs;
+            return p.cp[kind.slice(3)];
+        }
+        function photoLabel(p, kind, n) {
+            const pos = p ? 'П' + (S.positions.indexOf(p) + 1) + ' ' + String(p.product || (p.line && p.line['назва']) || '').slice(0, 40) + ' · ' : '';
+            const name = { transport: 'Транспорт', marking: 'Маркування', docs: 'Документ якості', 'cp-package': 'Пакування', 'cp-organoleptic': 'Органолептика' }[kind];
+            return pos + name + (kind === 'marking' || kind === 'docs' ? ', стор. ' + n : '');
+        }
+        document.addEventListener('change', e => {
+            const t = e.target;
+            if (!t.matches || !t.matches('input[data-photo-input]')) return;
+            const kind = t.dataset.photoInput, p = t.dataset.key ? posByKey(t.dataset.key) : null, file = t.files && t.files[0];
+            t.value = '';
+            if (!file || !QC.auth.require()) return;
+            const list = photoListOf(p, kind);
+            if (list.length >= MAX_SHOTS) { showToast('Максимум ' + MAX_SHOTS + ' фото', true); return; }
+            QC.snapshot(file, { kind: (kind === 'marking' || kind === 'docs') ? 'document' : 'photo', label: photoLabel(p, kind, list.length + 1) }).then(photo => {
+                photo.id = uid(); photo.thumb = photo.data;
+                list.push(photo);
+                if (p) { fillCard(p); scheduleCheck(p); } else fillHeader();
+                renderGate(); saveState();
+            }).catch(err => showToast((err && err.message) || 'Не вдалося обробити фото', true));
+        });
+        document.addEventListener('click', e => {
+            const rm = e.target.closest && e.target.closest('[data-photo-remove]');
+            if (rm) {
+                const p = rm.dataset.key ? posByKey(rm.dataset.key) : null;
+                photoListOf(p, rm.dataset.photoRemove).splice(Number(rm.dataset.i), 1);
+                if (p) { fillCard(p); scheduleCheck(p); } else fillHeader();
+                renderGate(); saveState();
+                return;
+            }
+            const cpBtn = e.target.closest && e.target.closest('.cp-opts button');
+            if (cpBtn) {
+                const box = cpBtn.parentElement, name = box.dataset.cp, val = cpBtn.dataset.val;
+                if (name === 'transport') { S.transport.check = S.transport.check === val ? '' : val; segState('transport', S.transport.check); }
+                else {
+                    const p = posByKey(box.dataset.key);
+                    if (!p) return;
+                    p.checks[name] = p.checks[name] === val ? '' : val;
+                    p.touched[name] = true;
+                    fillCard(p);
+                    if (name === 'docs') scheduleCheck(p);
+                }
+                renderGate(); saveState();
+                return;
+            }
+            const card = e.target.closest && e.target.closest('.pos');
+            if (!card) return;
+            const p = posByKey(card.dataset.key);
+            if (!p) return;
+            const seg = e.target.closest('.segs[data-seg="category"] button');
+            if (seg) {
+                p.category = seg.dataset.val; p.touched.category = true;
+                if (p.ai.product && !p.touched.product && productSource(p.category).indexOf(p.product) === -1) p.product = '';
+                assignBatches(); S.positions.forEach(fillCard); renderGate(); saveState();
+                return;
+            }
+            const act = e.target.closest('[data-act]');
+            if (!act) return;
+            const a = act.dataset.act;
+            if (a === 'exclude') { p.excluded = true; assignBatches(); renderPositions(); }
+            else if (a === 'restore') { p.excluded = false; p.excludeReason = ''; assignBatches(); renderPositions(); scheduleCheck(p); }
+            else if (a === 'remove') { S.positions.splice(S.positions.indexOf(p), 1); assignBatches(); renderPositions(); }
+            else if (a === 'same-docs') {
+                const from = posByKey(act.dataset.from);
+                if (from) { p.docs = from.docs.map(x => Object.assign({}, x, { id: x.id ? x.id + '~' + p.key : undefined })); fillCard(p); scheduleCheck(p); }
+            }
+            renderGate(); saveState();
+        });
+        $('positions').addEventListener('input', e => {
+            const t = e.target, card = t.closest('.pos'), f = t.dataset.f;
+            if (!card || !f) return;
+            const p = posByKey(card.dataset.key);
+            if (!p) return;
+            p[f] = t.value;
+            if (f !== 'comment' && f !== 'excludeReason') p.touched[f] = true;
+            if (f === 'batch' || f === 'quantity' || f === 'prodDate' || f === 'expDate' || f === 'product') {
+                const tg = card.querySelector('[data-tag="' + f + '"]'); if (tg) tg.innerHTML = aiTag(p.ai[f], p[f]);
+            }
+            if (f === 'product') scheduleCheck(p);
+            renderGate(); saveState();
+        });
+        ['inc-datetime', 'inc-supplier', 'inc-doc-num'].forEach(id => $(id).addEventListener('input', e => {
+            const f = { 'inc-datetime': 'datetime', 'inc-supplier': 'supplier', 'inc-doc-num': 'docNum' }[id];
+            S.header[f] = e.target.value; S.header.touched[f] = true;
+            $('tagSupplier').innerHTML = aiTag(S.header.ai.supplier, S.header.supplier);
+            $('tagDocNum').innerHTML = aiTag(S.header.ai.docNum, S.header.docNum);
+            saveState();
+        }));
+        $('inc-comment').addEventListener('input', e => { S.comment = e.target.value; saveState(); });
+        $('addPosBtn').addEventListener('click', () => {
+            const p = newPosition(0, null);
+            S.positions.push(p); assignBatches(); renderPositions(); renderGate(); saveState();
+            const el = cardOf(p); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        });
+
+        // Галерея «ФОТО ЗВІТ» (камера + галерея, до 6) — як була
+        const photos = QC.gallery({ container: 'gallery-container', counter: 'photoCounter' });
+        function handleFiles(input) { photos.add(input); }
+
+        // ==========================================================
+        //  ВІДПРАВКА
+        // ==========================================================
+        function withDeadline(promise, ms) {
+            return new Promise((resolve, reject) => {
+                const t = setTimeout(() => reject(Object.assign(new Error('час вийшов'), { code: 'TIMEOUT' })), ms);
+                Promise.resolve(promise).then(v => { clearTimeout(t); resolve(v); }, e => { clearTimeout(t); reject(e); });
+            });
+        }
+        function showWait(text) { $('waitText').textContent = text; openModal('waitModal'); }
+        let pendingData = null;
+
+        async function initiateSend() {
+            if (!QC.auth.require()) return;
+            const missing = [];
+            if (S.invoice.state === 'none') missing.push('фото накладної');
+            if (!S.header.datetime) missing.push('дата та час');
+            if (!S.header.supplier.trim()) missing.push('постачальник');
+            if (!S.header.docNum.trim()) missing.push('№ документа');
+            if (!S.transport.check) missing.push('санітарний стан транспорту');
+            const list = active();
+            if (!list.length) missing.push('жодної позиції');
+            list.forEach(p => { const m = posMissing(p); if (m.length) missing.push('позиція ' + (S.positions.indexOf(p) + 1) + ': ' + m.join(', ')); });
+            if (missing.length) { showToast('Не заповнено: ' + missing.join('; '), true); return; }
+            for (const p of list) {
+                const n = S.positions.indexOf(p) + 1;
+                if (p.prodDate && p.expDate && new Date(p.expDate) <= new Date(p.prodDate)) { showToast('Позиція ' + n + ': придатний до має бути пізніше дати виробництва', true); return; }
+                if (p.prodDate && new Date(p.prodDate) > new Date()) { showToast('Позиція ' + n + ': дата виробництва в майбутньому — перевірте', true); return; }
+            }
+            const expired = list.filter(p => p.expDate && new Date(p.expDate) < new Date());
+            if (expired.length && !confirm('Термін придатності вже минув: позиції ' + expired.map(p => S.positions.indexOf(p) + 1).join(', ') + '.\nВсе одно записати приймання?')) return;
+
+            // ШІ ще працює — чекаємо до 20 с; довше піде з «⏳», довершить сервер
+            const started = Date.now();
+            try {
+                if (S.invoice.state === 'recognizing' && invoicePromise) { showWait('Чекаю розпізнавання накладної…'); await withDeadline(invoicePromise, WAIT_MS); }
+                const runs = list.map(p => runCheck(p)).filter(Boolean);
+                if (list.some(p => p.check.state === 'running')) {
+                    showWait('ШІ ще перевіряє документи позицій…');
+                    await withDeadline(Promise.all(runs), Math.max(2000, WAIT_MS - (Date.now() - started)));
+                }
+            } catch (e) { /* не дочекались — сервер довершить */ }
+            closeModal('waitModal');
+            if (S.matching === 'running') S.matching = 'idle';
+
+            const he = headerEdits();
+            pendingData = {
+                type: 'incoming',
+                recordId: S.acceptanceId, acceptanceId: S.acceptanceId,
+                time: fmtDateTime(new Date(S.header.datetime)),
+                supplier: S.header.supplier.trim(), docNum: S.header.docNum.trim(),
+                invoiceId: S.invoice.state === 'ready' ? S.invoice.id : '',
+                invoicePhotoLink: S.invoice.state === 'ready' ? S.invoice.photoLink : '',
+                invoicePhoto: S.invoice.state !== 'ready' && invoicePhoto ? { name: invoicePhoto.name, type: invoicePhoto.type, data: invoicePhoto.data } : null,
+                transport: { check: S.transport.check, photos: refs(S.transport.photos) },
+                headerEdits: he,
+                excludedLines: S.positions.filter(p => p.excluded && p.lineIndex).map(p => ({ lineIndex: p.lineIndex, name: p.line && p.line['назва'], reason: p.excludeReason })),
+                comment: S.comment.trim(),
+                files: photos.files,
+                positions: list.map(p => ({
+                    lineIndex: p.lineIndex, product: p.product.trim(), category: p.category, batch: p.batch.trim(), quantity: p.quantity.trim(),
+                    prodDate: p.prodDate, expDate: p.expDate, mBatch: p.mBatch,
+                    checkPackage: p.checks.package, checkMarking: p.checks.marking, checkDocs: p.checks.docs, checkOrganoleptic: p.checks.organoleptic,
+                    comment: p.comment.trim(), docsAbsent: docsAbsent(p),
+                    marking: refs(p.marking), docs: docsAbsent(p) ? [] : refs(p.docs),
+                    cpPhotos: { package: refs(p.cp.package), organoleptic: refs(p.cp.organoleptic) },
+                    extraction: p.check.state === 'done' && p.check.sig === checkSig(p) ? p.check.extraction : null,
+                    edits: positionEdits(p)
+                }))
+            };
+            const size = QC.checkSize(pendingData);
+            if (!size.ok) { showToast('Забагато даних (~' + size.mb + ' МБ). Видаліть частину фото звіту.', true); pendingData = null; return; }
+            $('reportPreview').innerHTML = reviewHtml(pendingData);
+            $('sendStatus').innerText = '';
+            $('sendActions').style.display = 'flex';
+            $('sendSpinner').classList.add('hidden');
+            openModal('sendModal');
+        }
+
+        function reviewHtml(d) {
+            const mark = s => /^❌/.test(s) ? ' class="bad"' : (/^⚠️|^⏳/.test(s) ? ' class="warn"' : '');
+            let h = '<div class="rev">';
+            h += '<div class="rev-h"><b>' + esc(d.supplier) + '</b> · № ' + esc(d.docNum) + (S.invoice.info && S.invoice.info['дата'] ? ' від ' + esc(S.invoice.info['дата']) : '') + '<br>' +
+                 esc(d.time) + ' · транспорт: <span' + mark(d.transport.check) + '>' + esc(d.transport.check) + '</span>' +
+                 (d.invoiceId ? '' : '<br><span class="warn">⏳ накладну не розпізнано — сервер розпізнає і звірить пізніше</span>') + '</div>';
+            d.positions.forEach((p, i) => {
+                const src = active()[i];
+                const ai = src.check.state === 'done' ? src.check.text : (src.check.state === 'failed' || src.check.state === 'running' || !p.extraction ? '⏳ звірить сервер' : '');
+                h += '<div class="rev-p"><div class="rev-t">' + (i + 1) + '. ' + esc(p.product) + '</div>' +
+                    '<div>' + esc(CAT_NAME(p.category)) + ' · партія ' + esc(p.batch || '—') + ' · ' + esc(p.quantity || '—') + ' · вир. ' + esc(editValue('prodDate', p.prodDate) || '—') + ' · до ' + esc(editValue('expDate', p.expDate) || '—') + '</div>' +
+                    '<div>' + POS_CPS.map(n => '<span' + mark(src.checks[n]) + '>' + esc(CP[n].label.split(' ')[0]) + ' ' + esc((src.checks[n] || '').slice(0, 2)) + '</span>').join(' · ') + '</div>' +
+                    '<div' + mark(ai) + '>ШІ: ' + esc(ai) + '</div>' +
+                    (p.edits.length ? '<div class="edit">✏️ ' + esc(p.edits.map(e => e.field + ': «' + e.ai + '» → «' + e.now + '»').join('; ')) + '</div>' : '') + '</div>';
+            });
+            if (d.headerEdits.length) h += '<div class="edit">✏️ Шапка: ' + esc(d.headerEdits.map(e => e.field + ': «' + e.ai + '» → «' + e.now + '»').join('; ')) + '</div>';
+            if (d.excludedLines.length) h += '<div class="muted">Не входить у приймання: ' + esc(d.excludedLines.map(x => 'рядок ' + x.lineIndex + (x.reason ? ' (' + x.reason + ')' : '')).join(', ')) + '</div>';
+            h += '<div class="muted">Піде один лист про приймання з усіма позиціями і фото.</div></div>';
+            return h;
+        }
+
+        function executeSend() {
+            const sent = pendingData;
+            return QC.submit(pendingData, {
+                status: 'sendStatus', actions: 'sendActions', spinner: 'sendSpinner', button: 'confirmSendBtn',
+                onDone: (how) => {
+                    bumpToday(how);
+                    if (sent && sent.invoiceId) {
+                        const e = loadInvoices().find(x => x.id === sent.invoiceId);
+                        if (e) rememberInvoice({ id: e.id, accepted: Array.from(new Set((e.accepted || []).concat(sent.positions.map(p => p.lineIndex).filter(Boolean)))) });
+                    }
+                    closeModal('sendModal'); performReset(true);
+                }
+            });
+        }
+        $('confirmSendBtn').onclick = executeSend;
+
+        function resetForm() { openModal('confirmationModal'); }
+        function performReset(silent) {
+            S = newState(); invoicePhoto = null; invoicePromise = null; pendingData = null;
+            photos.clear();
+            closeModal('confirmationModal');
+            clearDraft();
+            renderAll();
+            if (!silent) showToast('Форму скинуто');
+        }
+
+        document.getElementById('themeToggle').addEventListener('click', () => {
+            const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+            document.documentElement.dataset.theme = next;
+            localStorage.setItem('qc_theme', next);
+        });
+        try {
+            document.documentElement.dataset.theme = (localStorage.getItem('qc_theme') === 'light') ? 'light' : 'dark';
+        } catch (e) { document.documentElement.dataset.theme = 'dark'; }
+
+        // ==========================================================
+        //  ДОВІДНИКИ
+        // ==========================================================
+        function renderCatalogStatus(info) {
+            const box = $('catalogStatus'), icon = $('catalogIcon');
+            if (icon) { icon.style.opacity = info.loading ? '0.4' : '1'; icon.classList.toggle('spin', !!info.loading); }
+            if (!box) return;
+            if (info.loading) { box.textContent = '...'; box.style.color = ''; box.title = 'Оновлення довідників'; return; }
+            if (!info.fetchedAt) { box.textContent = 'вбудовані'; box.style.color = 'var(--flare)'; box.title = info.error || 'Довідники з таблиці не завантажені'; return; }
+            const d = new Date(info.fetchedAt);
+            box.textContent = QC.fmtTime(d);
+            box.style.color = info.stale ? 'var(--gold)' : 'var(--jade)';
+            box.title = 'Довідники оновлено ' + QC.fmtDateTime(d) + (info.stale ? ' — застарілі: ' + (info.error || '') : '');
+        }
+        QC.catalog.onUpdate(function (data, info) {
+            renderCatalogStatus(info);
+            document.querySelectorAll('.pos datalist').forEach(dl => { dl.dataset.cat = ''; });
+            S.positions.forEach(fillCard);
+        });
+        $('catalogRefresh').onclick = function () { QC.catalog.refresh(true); };
 
         // ==========================================================
         //  ТЕЛЕМЕТРІЯ В ШАПЦІ
         // ==========================================================
         const TODAY_KEY = 'qc_today_incoming';
-
-        function todayStamp() {
-            const d = new Date();
-            return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate();
-        }
+        function todayStamp() { const d = new Date(); return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate(); }
         function readToday() {
-            try {
-                const r = JSON.parse(localStorage.getItem(TODAY_KEY) || 'null');
-                return (r && r.day === todayStamp()) ? r.n : 0;
-            } catch (e) { return 0; }
+            try { const r = JSON.parse(localStorage.getItem(TODAY_KEY) || 'null'); return (r && r.day === todayStamp()) ? r.n : 0; } catch (e) { return 0; }
         }
         function bumpToday(how) {
             if (how !== 'sent' && how !== 'queued') return;
             const n = readToday() + 1;
             try { localStorage.setItem(TODAY_KEY, JSON.stringify({ day: todayStamp(), n: n })); } catch (e) {}
-            const el = document.getElementById('telToday');
-            if (el) el.textContent = n;
+            const el = $('telToday'); if (el) el.textContent = n;
         }
-
-        function telEmpUpdate() {
-            const el = document.getElementById('telEmp');
-            const s = QC.auth.session();
-            if (el) el.textContent = s ? s.journalName : 'не увійшли';
-        }
-
         async function telQueueUpdate() {
-            const el = document.getElementById('telQueue');
+            const el = $('telQueue');
             if (!el) return;
             let items = [];
             try { items = (await QC.outbox.all()) || []; } catch (e) { return; }
             el.textContent = items.length;
             const stuck = items.filter(i => (i.attempts || 0) >= 5).length;
             el.style.color = stuck ? 'var(--flare)' : (items.length ? 'var(--gold)' : '');
-            const box = document.getElementById('telQueueBox');
-            if (box) box.title = items.length
-                ? 'Натисніть, щоб дослати ' + items.length + ' ' + plural(items.length, 'запис', 'записи', 'записів')
-                : 'Черга порожня';
+            const box = $('telQueueBox');
+            if (box) box.title = items.length ? 'Натисніть, щоб дослати ' + items.length + ' ' + plural(items.length, 'запис', 'записи', 'записів') : 'Черга порожня';
         }
-
-        const qBox = document.getElementById('telQueueBox');
+        const qBox = $('telQueueBox');
         if (qBox) qBox.onclick = () => QC.flush(false).then(telQueueUpdate);
         setInterval(telQueueUpdate, 5000);
-
-        // Іконка оновлення довідників обертається, поки триває запит
-        QC.catalog.onUpdate((data, info) => {
-            const icon = document.getElementById('catalogIcon');
-            if (icon) icon.classList.toggle('spin', !!info.loading);
-        });
-
-        document.getElementById('telToday').textContent = readToday();
-        syncAllSegs();
-        renderGate();
-        telEmpUpdate();
-        telQueueUpdate();
 
         // ==========================================================
         //  ІНІЦІАЛІЗАЦІЯ
         // ==========================================================
-        DRAFT_FIELDS.forEach(id => {
-            const el = document.getElementById(id);
-            if (el) el.addEventListener('change', saveDraft);
-        });
-        document.getElementById('inc-comment').addEventListener('input', saveDraft);
-        document.getElementById('inc-product-input').addEventListener('input', saveDraft);
-
-        // online/offline, черга та індикатор — усе в qc-core.js
+        $('telToday').textContent = readToday();
+        $('inc-datetime').value = S.header.datetime;
+        refreshSameBtn();
+        renderAll();
+        telQueueUpdate();
         restoreDraft();
-        updatePhotoCounter();
-        telEmpUpdate();
-    
+
 </script>
 </body>
 </html>

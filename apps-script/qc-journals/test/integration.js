@@ -481,220 +481,353 @@ group('K. Чек-лист: фото журналу ВК-1 і зони санст
 }
 
 // =====================================================================
-group('L. Вхідний контроль: накладна через ШІ, нові колонки U–AD, черга звірки');
-{
-  const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
-  const INVOICE = { 'тип_документа': 'Видаткова накладна', 'номер': 'РН-0001463', 'дата': '03.12.2026', 'постачальник': 'ТОВ «Азеліс Україна»',
-    'єдрпоу_постачальника': '12345678', 'покупець': 'ТОВ «Фудлайн»', 'номер_ттн': null, 'авто_водій': null,
-    'рядки': [
-      { 'номер_рядка': 1, 'назва': 'Крохмаль модифікований CLEARAM CH 30 20, мішок 25 кг', 'код_артикул': 'CH3020', 'од_виміру': 'кг', 'кількість': 1000, 'ціна_без_пдв': 50, 'сума_без_пдв': 50000, 'ставка_пдв': '20%', 'сума_пдв': 10000, 'сума_з_пдв': 60000 },
-      { 'номер_рядка': 2, 'назва': 'GENU pectin type LM-14 AG', 'код_артикул': '2110', 'од_виміру': 'кг', 'кількість': 25, 'ціна_без_пдв': 400, 'сума_без_пдв': 10000, 'ставка_пдв': '20%', 'сума_пдв': 2000, 'сума_з_пдв': 12000 }],
-    'разом_без_пдв': 60000, 'пдв': 12000, 'разом_з_пдв': 72000 };
-  const DOCS_OK = { 'документ_якості': { 'назва_товару': 'GENU pectin type LM-14 AG', 'виробник': 'CP Kelco', 'партія_виробника': 'L123', 'дата_виробництва': '18.08.2026', 'придатний_до': '17.08.2028', 'кількість': '25 кг' },
-    'маркування': { 'назва_товару': 'GENU pectin LM-14 AG', 'партія_виробника': 'L123', 'дата_виробництва': '18.08.2026', 'придатний_до': '17.08.2028' },
-    'назви_узгоджені': { 'накладна_документ': true, 'документ_маркування': true, 'пояснення': '' }, 'читабельність': 'добре' };
-  const DOCS_BAD = JSON.parse(JSON.stringify(DOCS_OK)); DOCS_BAD['маркування']['партія_виробника'] = 'L124';
-  const promptOf = params => { try { return JSON.parse(params.payload).contents[0].parts[0].text; } catch (e) { return ''; } };
-  const responder = (docs) => (url, params) => {
+group('L. Вхідний контроль: ШІ, накладна, зіставлення з довідником, перевірка позиції');
+const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+const INVOICE = { 'тип_документа': 'Видаткова накладна', 'номер': 'РН-0001463', 'дата': '03.12.2026', 'постачальник': 'ТОВ «Азеліс Україна»',
+  'єдрпоу_постачальника': '12345678', 'покупець': 'ТОВ «Фудлайн»', 'номер_ттн': null, 'авто_водій': null,
+  'рядки': [
+    { 'номер_рядка': 1, 'назва': 'Консервант бензоат натрію, мішок 25 кг', 'код_артикул': 'BZ25', 'од_виміру': 'кг', 'кількість': 1000, 'ціна_без_пдв': 50, 'сума_без_пдв': 50000, 'ставка_пдв': '20%', 'сума_пдв': 10000, 'сума_з_пдв': 60000 },
+    { 'номер_рядка': 2, 'назва': 'Antioxidant E-300', 'код_артикул': '2110', 'од_виміру': 'кг', 'кількість': 25, 'ціна_без_пдв': 400, 'сума_без_пдв': 10000, 'ставка_пдв': '20%', 'сума_пдв': 2000, 'сума_з_пдв': 12000 }],
+  'разом_без_пдв': 60000, 'пдв': 12000, 'разом_з_пдв': 72000 };
+const DOCS_OK = { 'документ_якості': { 'тип': 'документ якості', 'назва_товару': 'Antioxidant E-300', 'виробник': 'X', 'партія_виробника': 'L123', 'дата_виробництва': '18.08.2026', 'придатний_до': '17.08.2028', 'термін_придатності': null, 'кількість': '25 кг' },
+  'маркування': { 'тип': 'маркування упаковки', 'назва_товару': 'Antioxidant E300', 'партія_виробника': 'L123', 'дата_виробництва': '18.08.2026', 'придатний_до': '17.08.2028', 'термін_придатності': null },
+  'назви_узгоджені': { 'накладна_документ': true, 'документ_маркування': true, 'накладна_маркування': true, 'наш_товар_маркування': true, 'пояснення': '' }, 'читабельність': 'добре' };
+const clone = o => JSON.parse(JSON.stringify(o));
+const promptOf = params => { try { return JSON.parse(params.payload).contents[0].parts[0].text; } catch (e) { return ''; } };
+const MATCH = { 'позиції': [{ 'рядок': 1, 'категорія': 'raw', 'товар': 'ADD-D-002 Консервант', 'впевненість': 'середня' }, { 'рядок': 2, 'категорія': 'raw', 'товар': 'ADD-D-001 Антиоксидант', 'впевненість': 'висока' }] };
+function responder(docs, extra) {
+  return (url, params, n) => {
     const pr = promptOf(params);
+    if (extra) { const r = extra(url, params, n, pr); if (r !== undefined) return r; }
     if (/Схема:/.test(pr)) return JSON.stringify(INVOICE);
+    if (/наш довідник товарів трьох категорій/.test(pr)) return JSON.stringify(MATCH);
     if (/зістав за змістом/.test(pr)) {
       const product = (pr.match(/приймає товар «([^»]+)»/) || [])[1] || '';
-      return JSON.stringify({ 'індекс': /Пектин|pectin/i.test(product) ? 2 : (/рохмаль/i.test(product) ? 1 : null), 'впевненість': 'висока', 'пояснення': 'за артикулом' });
+      return JSON.stringify({ 'індекс': /Антиокс|E-300/i.test(product) ? 2 : (/Консерв/i.test(product) ? 1 : null), 'впевненість': 'висока', 'пояснення': '' });
     }
-    if (/звіряєш документи/.test(pr)) return JSON.stringify(docs);
+    if (/ДОКУМЕНТ ЯКОСТІ/.test(pr)) {
+      const d = clone(typeof docs === 'function' ? docs(pr) : docs);
+      // документ якості на консервант — на всі 1000 кг, як у накладній
+      if (/Наш товар: «ADD-D-002/.test(pr) && d['документ_якості'] && d['документ_якості']['кількість']) d['документ_якості']['кількість'] = '1000 кг';
+      return JSON.stringify(d);
+    }
     return '{}';
   };
-  const PRODUCT = 'STB-D-016 Пектин Genu pectin type LM-14 AG (арт 2110)';
-  const GEM = [['AUTH_SECRET', SECRET], ['GEMINI_API_KEY', 'test-key-123']];
+}
+const GEM = [['AUTH_SECRET', SECRET], ['GEMINI_API_KEY', 'test-key-123']];
+const bname = a => (typeof a.getName === 'function' ? a.getName() : a.name);
+{
+  const env0 = envAll({ ai: responder(DOCS_OK) });
+  const t0 = login(env0, '7777').token;
+  eq('L1 без GEMINI_API_KEY — зрозумілий код помилки, не збій', env0.__post({ action: 'recognizeInvoice', token: t0, deviceId: 'tab-1', photo: { data: PNG } }).code, 'AI_NOT_CONFIGURED');
+  eq('L1 без ключа запит до Google не йде', env0.__state.fetchCalls.length, 0);
 
-  // --- без ключа ---
-  {
-    const env = envAll({ ai: responder(DOCS_OK) });
-    const token = login(env, '7777').token;
-    const r = env.__post({ action: 'recognizeInvoice', token, deviceId: 'tab-1', photo: { data: PNG } });
-    eq('L1 без GEMINI_API_KEY — зрозумілий код помилки, не збій', r.code, 'AI_NOT_CONFIGURED');
-    eq('L1 без ключа запит до Google не йде', env.__state.fetchCalls.length, 0);
-  }
-
-  const env = envAll({ props: GEM, ai: responder(DOCS_BAD) });
+  const env = envAll({ props: GEM, ai: responder(DOCS_OK) });
   const token = login(env, '7777').token;
   const book = env.SpreadsheetApp.openById(DATA_ID);
-
-  // --- розпізнавання ---
+  const inc = book.getSheetByName('Вхідний контроль');
+  inc.appendRow([stamp(2, 10, 0), '', 'Попадюк А.М.', 'X', '1', 'ADD-D-001 Антиоксидант', 'raw', '6337', '1 кг']);
+  inc.appendRow([stamp(1, 10, 0), '', 'Попадюк А.М.', 'X', '2', 'ADD-D-002 Консервант', 'raw', '6335', '1 кг']);
+  const sent0 = env.__state.sent.length;
   const r1 = env.__post({ action: 'recognizeInvoice', token, deviceId: 'tab-1', photo: { name: 'inv.png', type: 'image/png', data: PNG } });
-  ok('L2 розпізнано: ID, 2 рядки, модель', r1.result === 'success' && /^INV-\d{8}-[A-Z0-9]{8}$/.test(r1.invoiceId) && r1.invoice['рядки'].length === 2 && r1.model === 'gemini-3.6-flash', JSON.stringify(r1).slice(0, 200));
+  ok('L2 розпізнано: ID, 2 рядки, модель, пропозиція партії сировини 6338 і сьогоднішня дата', r1.result === 'success' && /^INV-\d{8}-[A-Z0-9]{8}$/.test(r1.invoiceId) && r1.invoice['рядки'].length === 2
+     && r1.model === 'gemini-3.6-flash' && r1.suggest.rawBatchNext === 6338 && /^\d{2}\.\d{2}\.\d{4}$/.test(r1.suggest.today), JSON.stringify(r1).slice(0, 300));
+  eq('L2 окремого листа про накладну більше немає (один лист — про приймання)', env.__state.sent.length, sent0);
   const call = env.__state.fetchCalls[0];
-  ok('L2 запит як у сканері: generateContent, temperature 0, JSON, фото inline_data', /gemini-3\.6-flash:generateContent\?key=test-key-123$/.test(call.url)
-     && call.body.generationConfig.temperature === 0 && call.body.generationConfig.responseMimeType === 'application/json' && call.body.contents[0].parts[1].inline_data.mime_type === 'image/png');
-  eq('L2 робочу модель запамʼятовано у властивостях', env.__state.props.get('GEMINI_MODEL_OK'), 'gemini-3.6-flash');
+  ok('L2 запит: без temperature, thinkingLevel low, JSON, фото inline_data', /gemini-3\.6-flash:generateContent\?key=test-key-123$/.test(call.url)
+     && call.body.generationConfig.temperature === undefined && call.body.generationConfig.thinkingConfig.thinkingLevel === 'low'
+     && call.body.generationConfig.responseMimeType === 'application/json' && call.body.contents[0].parts[1].inline_data.mime_type === 'image/png', JSON.stringify(call.body.generationConfig));
   const invSheet = book.getSheetByName('Накладні ШІ');
-  eq('L2 аркуш «Накладні ШІ»: заголовки за ТЗ + № ТТН і авто', invSheet.rows[0].slice(0, 24), ['ID накладної', 'Дата розпізнавання', 'Контролер', 'Тип документа', '№ документа', 'Дата документа', 'Постачальник', 'ЄДРПОУ', 'Покупець', '№ рядка', 'Товар', 'Код/артикул', 'Од. виміру', 'Кількість', 'Ціна без ПДВ', 'Сума без ПДВ', 'Ставка ПДВ', 'Сума ПДВ', 'Сума з ПДВ', 'Разом без ПДВ', 'ПДВ разом', 'Разом з ПДВ', 'Фото', 'Модель ШІ']);
-  eq('L2 один рядок аркуша на рядок накладної', invSheet.rows.length - 1, 2);
-  const l2 = invSheet.rows[2];
-  ok('L2 рядок 2: товар, кількість 25, суми без/з ПДВ у своїх колонках, разом 60000/12000/72000, фото і модель',
-     l2[0] === r1.invoiceId && l2[4] === 'РН-0001463' && l2[10] === 'GENU pectin type LM-14 AG' && l2[13] === 25 && l2[15] === 10000 && l2[18] === 12000
-     && l2[19] === 60000 && l2[20] === 12000 && l2[21] === 72000 && /drive\.google\.com/.test(l2[22]) && l2[23] === 'gemini-3.6-flash', JSON.stringify(l2));
-  const m1 = env.__state.sent[env.__state.sent.length - 1];
-  eq('L2 лист на накладну: тема за ТЗ', m1.subject, 'Накладна № РН-0001463 від 03.12.2026, ТОВ «Азеліс Україна»');
-  ok('L2 у листі фото вкладенням і HTML-таблиця рядків', m1.attachments.length === 1 && /<table/.test(m1.htmlBody) && /GENU pectin/.test(m1.htmlBody) && m1.to === 'a@test.ua,b@test.ua');
-  ok('L2 фото накладної в Drive як Invoice_…', env.__state.files.some(f => /^Invoice_.*INV-/.test(f.name)));
+  eq('L2 «Накладні ШІ»: рядок на рядок накладної', invSheet.rows.length - 1, 2);
+  ok('L2 суми без/з ПДВ і разом у своїх колонках', invSheet.rows[2][13] === 25 && invSheet.rows[2][15] === 10000 && invSheet.rows[2][18] === 12000 && invSheet.rows[2][21] === 72000);
 
-  // --- перебір моделей і помилки ключа ---
+  // --- рівень «роздумів»: модель його не знає → повтор без нього, запамʼятовано ---
   {
-    const e2 = envAll({ props: GEM, ai: (url, params, n) => /gemini-3\.6-flash/.test(url) ? { code: 404, body: JSON.stringify({ error: { message: 'models/gemini-3.6-flash is not found for API version v1beta', status: 'NOT_FOUND' } }) } : JSON.stringify(INVOICE) });
+    const e2 = envAll({ props: GEM, ai: (url, params) => {
+      const body = JSON.parse(params.payload);
+      if (body.generationConfig.thinkingConfig) return { code: 400, body: JSON.stringify({ error: { message: 'Invalid JSON payload received. Unknown name "thinkingLevel" at generation_config.thinking_config', status: 'INVALID_ARGUMENT' } }) };
+      return JSON.stringify(INVOICE);
+    } });
     const t2 = login(e2, '7777').token;
     const rr = e2.__post({ action: 'recognizeInvoice', token: t2, deviceId: 'tab-1', photo: { data: PNG } });
-    ok('L3 закрита модель → наступна зі списку, її запамʼятовано', rr.result === 'success' && rr.model === 'gemini-3.5-flash' && e2.__state.props.get('GEMINI_MODEL_OK') === 'gemini-3.5-flash' && e2.__state.fetchCalls.length === 2);
+    ok('L3 модель без thinkingLevel → повтор без нього, успіх, запамʼятовано', rr.result === 'success' && e2.__state.fetchCalls.length === 2 && e2.__state.props.get('GEMINI_NO_THINKING_gemini-3.6-flash') === '1');
     e2.__post({ action: 'recognizeInvoice', token: t2, deviceId: 'tab-1', photo: { data: PNG } });
-    ok('L3 наступний виклик одразу з робочої моделі', /gemini-3\.5-flash/.test(e2.__state.fetchCalls[2].url) && e2.__state.fetchCalls.length === 3);
-    const e3 = envAll({ props: GEM, ai: () => ({ code: 400, body: JSON.stringify({ error: { message: 'API key not valid. Please pass a valid API key.', status: 'INVALID_ARGUMENT' } }) }) });
+    ok('L3 наступний запит одразу без thinkingConfig', e2.__state.fetchCalls.length === 3 && !e2.__state.fetchCalls[2].body.generationConfig.thinkingConfig);
+    const e3 = envAll({ props: GEM, ai: (url) => /gemini-3\.6-flash/.test(url) ? { code: 404, body: JSON.stringify({ error: { message: 'models/gemini-3.6-flash is not found', status: 'NOT_FOUND' } }) } : JSON.stringify(INVOICE) });
     const t3 = login(e3, '7777').token;
-    const bad = e3.__post({ action: 'recognizeInvoice', token: t3, deviceId: 'tab-1', photo: { data: PNG } });
-    ok('L3 невірний ключ — помилка одразу, без перебору моделей', bad.result === 'error' && /API key/.test(bad.error) && e3.__state.fetchCalls.length === 1);
-    const e4 = envAll({ props: GEM, ai: () => JSON.stringify({ 'помилка': 'на фото не документ' }) });
+    const r3 = e3.__post({ action: 'recognizeInvoice', token: t3, deviceId: 'tab-1', photo: { data: PNG } });
+    ok('L3 закрита модель → наступна зі списку', r3.result === 'success' && r3.model === 'gemini-3.5-flash');
+    const e4 = envAll({ props: GEM, ai: () => ({ code: 400, body: JSON.stringify({ error: { message: 'API key not valid.', status: 'INVALID_ARGUMENT' } }) }) });
     const t4 = login(e4, '7777').token;
-    eq('L3 ШІ каже «не документ» → код AI_UNREADABLE', e4.__post({ action: 'recognizeInvoice', token: t4, deviceId: 'tab-1', photo: { data: PNG } }).code, 'AI_UNREADABLE');
+    const bad = e4.__post({ action: 'recognizeInvoice', token: t4, deviceId: 'tab-1', photo: { data: PNG } });
+    ok('L3 невірний ключ — помилка одразу', bad.result === 'error' && /API key/.test(bad.error) && e4.__state.fetchCalls.length === 1);
   }
 
-  // --- звірка перед відправкою ---
-  const chk = (o) => env.__post(Object.assign({ action: 'checkAgainstInvoice', token, deviceId: 'tab-1', invoiceId: r1.invoiceId }, o));
-  const c1 = chk({ supplier: 'Азеліс Україна', docNum: 'рн-0001463', product: PRODUCT, quantity: '25кг' });
-  ok('L4 усе збігається: ok, рядок 2 (ШІ зіставив пектин)', c1.result === 'success' && c1.ok && c1.lineIndex === 2 && c1.mismatches.length === 0, JSON.stringify(c1));
-  const c2 = chk({ supplier: 'Азеліс Укращ', docNum: 'РН-0001463', product: PRODUCT, quantity: '604.2кг' });
-  eq('L4 одруківка в постачальнику і не та кількість → дві розбіжності «поле | введено | у накладній»',
-     c2.mismatches.map(m => m.field + '|' + m.entered + '|' + m.invoice), ['Постачальник|Азеліс Укращ|ТОВ «Азеліс Україна»', 'Кількість|604.2кг|25 кг']);
-  const c3 = chk({ supplier: 'Азеліс Україна', docNum: 'РН-0001464', product: 'Щось інше', quantity: '1' });
-  eq('L4 інший № і товару в накладній немає', c3.mismatches.map(m => m.field), ['№ Документа', 'Товар']);
-  eq('L4 невідома накладна → NO_INVOICE', chk({ invoiceId: 'INV-00000000-XXXXXXXX' }).code, 'NO_INVOICE');
-  env.__state.cache.clear();
-  const c4 = chk({ supplier: 'Азеліс Україна', docNum: 'РН-0001463', product: PRODUCT, quantity: '25 кг' });
-  ok('L4 після втрати кешу накладна читається з аркуша і звірка та сама', c4.ok && c4.lineIndex === 2);
+  // --- зіставлення рядків з довідником ---
+  const m = env.__post({ action: 'matchInvoiceLines', token, deviceId: 'tab-1', invoiceId: r1.invoiceId });
+  ok('L4 рядки зіставлено з довідником: дослівні назви і категорії', m.result === 'success' && m.matches.length === 2 && m.matches[0].product === 'ADD-D-002 Консервант'
+     && m.matches[1].product === 'ADD-D-001 Антиоксидант' && m.matches[1].category === 'raw', JSON.stringify(m));
+  ok('L4 у промпті є довідник усіх трьох категорій', /Довідник raw: \[.*ADD-D-001 Антиоксидант/.test(promptOf(env.__state.fetchCalls[env.__state.fetchCalls.length - 1].params))
+     && /Довідник label: \[/.test(promptOf(env.__state.fetchCalls[env.__state.fetchCalls.length - 1].params)));
+  {
+    const e5 = envAll({ props: GEM, ai: responder(DOCS_OK, (u, p, n, pr) => /трьох категорій/.test(pr) ? JSON.stringify({ 'позиції': [{ 'рядок': 1, 'категорія': 'packaging', 'товар': 'Вигаданий товар' }, { 'рядок': 2, 'категорія': 'raw', 'товар': 'add-d-001  антиоксидант' }] }) : undefined) });
+    const t5 = login(e5, '7777').token;
+    const i5 = e5.__post({ action: 'recognizeInvoice', token: t5, deviceId: 'tab-1', photo: { data: PNG } });
+    const m5 = e5.__post({ action: 'matchInvoiceLines', token: t5, deviceId: 'tab-1', invoiceId: i5.invoiceId });
+    ok('L4 вигаданий товар → null (категорія лишається), регістр і пробіли → рядок довідника', m5.matches[0].product === null && m5.matches[0].category === 'packaging' && m5.matches[1].product === 'ADD-D-001 Антиоксидант');
+  }
 
-  // --- запис із новими колонками ---
-  const incSheet = book.getSheetByName('Вхідний контроль');
-  // час приймання — сьогодні (тести ганяються і після опівночі за Києвом)
-  const baseRec = { type: 'incoming', token, deviceId: 'tab-1', time: stamp(0, 14, 7).slice(0, 16).replace(' ', ', '), supplier: 'Азеліс Україна', docNum: 'РН-0001463', product: PRODUCT, category: 'raw',
-    batch: '6335', quantity: '25кг', prodDate: '2026-08-18', expDate: '2028-08-17', checkTransport: '✅ Відповідає', checkPackage: '✅ Ціле', checkMarking: '✅ Відповідає',
-    checkDocs: '✅ Наявні/ОК', checkOrganoleptic: '✅ Відповідає', comment: '', report: 'звіт', files: [{ data: PNG }] };
-  const sentBefore = env.__state.sent.length;
-  const w1 = env.__post(Object.assign({}, baseRec, { recordId: 'rid-inc-1', invoiceId: r1.invoiceId, invoicePhotoLink: r1.photoLink, invoiceCheck: { status: 'ok', lineIndex: 2 },
-    cpPhotos: { docs: [{ data: PNG }, { data: PNG }], marking: [{ data: PNG }], transport: [{ data: PNG }] } }));
-  const H1 = incSheet.rows[0];
-  ok('L5 сітку аркуша розширено з 26 до 30 колонок (A–AD), інакше запис падав би на AA', incSheet.getMaxColumns() === 30 && w1.result === 'success', 'maxColumns ' + incSheet.getMaxColumns() + ', ' + JSON.stringify(w1).slice(0, 160));
-  eq('L5 колонки A–T як були', H1.slice(0, 20), H.inc.concat(['recordId', 'emp_id']));
-  eq('L5 нові колонки U–AD за назвами й порядком', H1.slice(20, 30), ['Фото накладної', 'Фото документа якості', 'Фото маркування', 'Фото контрольних точок', 'ID накладної', 'Перевірка з накладною', 'Звірка документів ШІ', 'Партія виробника (ШІ)', 'Дата виробництва (ШІ)', 'Придатний до (ШІ)']);
-  let row = incSheet.rows[incSheet.getLastRow() - 1];
-  ok('L5 A–R заповнені як раніше (постачальник, товар, кількість, фото)', w1.result === 'success' && row[3] === 'Азеліс Україна' && row[5] === PRODUCT && row[8] === '25кг' && /drive\.google\.com/.test(row[17]));
-  ok('L5 U фото накладної, V два документи, W маркування, X точка з підписом, Y ID, Z ✅ (рядок 2), AA ⏳ в черзі',
-     row[20] === r1.photoLink && row[21].split('; ').length === 2 && row[22].split('; ').length === 1 && /^Транспорт: https/.test(row[23]) && row[24] === r1.invoiceId && row[25] === '✅ (рядок 2)' && row[26] === '⏳ в черзі', JSON.stringify(row.slice(20)));
-  const mw = env.__state.sent[env.__state.sent.length - 1];
-  ok('L5 лист про запис: 1 загальне + 2 документи + 1 маркування + 1 точка = 5 вкладень', env.__state.sent.length === sentBefore + 1 && mw.attachments.length === 5 && mw.attachments.some(a => /Incoming_Docs_/.test(a.getName())) && mw.attachments.some(a => /Incoming_Marking_/.test(a.getName())));
-  ok('L5 файли в Drive названо за призначенням', env.__state.files.some(f => /^Incoming_CP_transport_/.test(f.name)));
+  // --- перевірка позиції ---
+  const files0 = env.__state.files.length;
+  const cp1 = env.__post({ action: 'checkPosition', token, deviceId: 'tab-1', invoiceId: r1.invoiceId, lineIndex: 2, product: 'ADD-D-001 Антиоксидант',
+    prodDate: '', expDate: '', marking: [{ data: PNG }], docs: [{ data: PNG }, { data: PNG }] });
+  ok('L5 позиція: 3 фото в Drive (Incoming_Marking_/Incoming_Docs_), посилання повернуто', cp1.result === 'success' && cp1.marking.length === 1 && cp1.docs.length === 2
+     && env.__state.files.length === files0 + 3 && env.__state.files.slice(-3).some(f => /^Incoming_Marking_/.test(f.name)), JSON.stringify(cp1).slice(0, 300));
+  ok('L5 вердикт ✅ і дані для автозаповнення: партія, дати yyyy-mm-dd', cp1.check.status === 'ok' && cp1.check.text === '✅ Збігається' && cp1.suggest.batch === 'L123'
+     && cp1.suggest.prodDate === '2026-08-18' && cp1.suggest.expDate === '2028-08-17');
+  const pr5 = promptOf(env.__state.fetchCalls[env.__state.fetchCalls.length - 1].params);
+  ok('L5 ШІ отримав наш товар, рядок накладної і 2 + 1 фото', /Наш товар: «ADD-D-001 Антиоксидант»/.test(pr5) && /Antioxidant E-300/.test(pr5) && /спочатку 2 фото/.test(pr5)
+     && env.__state.fetchCalls[env.__state.fetchCalls.length - 1].body.contents[0].parts.length === 4);
+  const files1 = env.__state.files.length;
+  const cp2 = env.__post({ action: 'checkPosition', token, deviceId: 'tab-1', invoiceId: r1.invoiceId, lineIndex: 2, product: 'ADD-D-001 Антиоксидант',
+    marking: cp1.marking.map(link => ({ link })), docs: cp1.docs.map(link => ({ link })) });
+  ok('L5 повторна перевірка з посиланнями — без повторного завантаження', cp2.result === 'success' && env.__state.files.length === files1 && cp2.docs.join() === cp1.docs.join());
+  {
+    const shelf = clone(DOCS_OK); shelf['маркування']['придатний_до'] = null; shelf['маркування']['термін_придатності'] = '24 міс.'; shelf['документ_якості']['придатний_до'] = null;
+    const e6 = envAll({ props: GEM, ai: responder(shelf) });
+    const t6 = login(e6, '7777').token;
+    const c6 = e6.__post({ action: 'checkPosition', token: t6, deviceId: 'tab-1', product: 'ADD-D-001 Антиоксидант', marking: [{ data: PNG }], docs: [{ data: PNG }] });
+    ok('L5 лише термін «24 міс.» → придатний до розраховано з дати виробництва, з позначкою', c6.suggest.expDate === '2028-08-18' && c6.suggest.expComputed === true && /24 міс/.test(c6.suggest.expNote), JSON.stringify(c6.suggest));
+  }
+  {
+    // ті самі фото накладної, зняті як документ якості і як маркування — раніше давало «✅ Збігається»
+    const fake = { 'документ_якості': { 'тип': 'накладна або рахунок', 'назва_товару': null, 'партія_виробника': null, 'дата_виробництва': null, 'придатний_до': null },
+      'маркування': { 'тип': 'документ', 'назва_товару': null, 'партія_виробника': null, 'дата_виробництва': null, 'придатний_до': null },
+      'назви_узгоджені': { 'пояснення': 'на фото рахунок' }, 'читабельність': 'добре' };
+    const e7 = envAll({ props: GEM, ai: responder(fake) });
+    const t7 = login(e7, '7777').token;
+    const c7 = e7.__post({ action: 'checkPosition', token: t7, deviceId: 'tab-1', product: 'X', marking: [{ data: PNG }], docs: [{ data: PNG }] });
+    ok('L6 накладна замість документа якості і маркування → ❌ з поясненням, не ✅', c7.check.status === 'mismatch' && /документ якості: на фото не документ якості, а «накладна або рахунок»/.test(c7.check.text)
+       && /маркування: на фото не маркування упаковки, а «документ»/.test(c7.check.text), c7.check.text);
+    const empty = clone(DOCS_OK);
+    ['документ_якості', 'маркування'].forEach(k => { empty[k]['партія_виробника'] = null; empty[k]['дата_виробництва'] = null; empty[k]['придатний_до'] = null; });
+    const e8 = envAll({ props: GEM, ai: responder(empty) });
+    const t8 = login(e8, '7777').token;
+    const c8 = e8.__post({ action: 'checkPosition', token: t8, deviceId: 'tab-1', product: 'X', marking: [{ data: PNG }], docs: [{ data: PNG }] });
+    ok('L6 правильні документи, але не видно ні партії, ні дат → ⚠️ не вдалося звірити', c8.check.status === 'warn' && /^⚠️ не вдалося звірити/.test(c8.check.text), c8.check.text);
+    const c9 = e8.__post({ action: 'checkPosition', token: t8, deviceId: 'tab-1', product: 'X', docsAbsent: true, marking: [{ data: PNG }], docs: [{ data: PNG }] });
+    ok('L6 «документ відсутній» → фото документа не беруться, вердикт ❌ документ якості відсутній', c9.docs.length === 0 && /^❌ документ якості відсутній/.test(c9.check.text), c9.check.text);
+  }
+}
 
-  env.__post(Object.assign({}, baseRec, { recordId: 'rid-inc-2', invoiceId: r1.invoiceId, invoicePhotoLink: r1.photoLink, checkDocs: '❌ Відсутні/Не коректні', invoiceCheck: { status: 'ok', lineIndex: 2 }, cpPhotos: { marking: [{ data: PNG }] } }));
-  row = incSheet.rows[incSheet.getLastRow() - 1];
-  eq('L5 «❌ Відсутні» без фото документа → одразу «❌ документ якості відсутній»', row[26], '❌ документ якості відсутній');
+// =====================================================================
+group('M. Приймання з кількома позиціями: рядок на позицію, правки контролера, один лист');
+{
+  const env = envAll({ props: GEM, ai: responder(DOCS_OK) });
+  const token = login(env, '7777').token;
+  const book = env.SpreadsheetApp.openById(DATA_ID);
+  const inc = book.getSheetByName('Вхідний контроль');
+  const r1 = env.__post({ action: 'recognizeInvoice', token, deviceId: 'tab-1', photo: { data: PNG } });
+  const cp = env.__post({ action: 'checkPosition', token, deviceId: 'tab-1', invoiceId: r1.invoiceId, lineIndex: 2, product: 'ADD-D-001 Антиоксидант', marking: [{ data: PNG }], docs: [{ data: PNG }] });
+  const cpA = env.__post({ action: 'checkPosition', token, deviceId: 'tab-1', invoiceId: r1.invoiceId, lineIndex: 1, product: 'ADD-D-002 Консервант', marking: [{ data: PNG }], docs: [{ data: PNG }] });
+  const sent0 = env.__state.sent.length;
+  const payload = {
+    type: 'incoming', token, deviceId: 'tab-1', recordId: 'acc-1', acceptanceId: 'acc-1', time: stamp(0, 9, 30).slice(0, 16).replace(' ', ', '),
+    supplier: 'Азеліс Україна', docNum: 'РН-0001463', invoiceId: r1.invoiceId, invoicePhotoLink: r1.photoLink,
+    transport: { check: '✅ Відповідає', photos: [{ data: PNG }] },
+    headerEdits: [{ field: 'Постачальник', ai: 'ТОВ «Азеліс Україна»', now: 'Азеліс Україна' }],
+    excludedLines: [{ lineIndex: 3, name: 'Піддон', reason: 'не стосується QC' }],
+    comment: 'приймання без зауважень', files: [{ data: PNG }],
+    positions: [
+      { lineIndex: 1, product: 'ADD-D-002 Консервант', category: 'raw', batch: '6338', quantity: '980 кг', prodDate: '2026-08-18', expDate: '2028-08-17',
+        checkPackage: '✅ Ціле', checkMarking: '✅ Відповідає', checkDocs: '✅ Наявні/ОК', checkOrganoleptic: '✅ Відповідає', comment: 'недовіз 20 кг',
+        marking: cpA.marking.map(link => ({ link })), docs: cpA.docs.map(link => ({ link })), extraction: cpA.extraction,
+        edits: [{ field: 'Кількість', ai: '1000 кг', now: '980 кг' }] },
+      { lineIndex: 2, product: 'ADD-D-001 Антиоксидант', category: 'raw', batch: '6339', quantity: '25 кг', prodDate: '2026-08-18', expDate: '2028-08-17',
+        checkPackage: '✅ Ціле', checkMarking: '✅ Відповідає', checkDocs: '✅ Наявні/ОК', checkOrganoleptic: '✅ Відповідає',
+        marking: cp.marking.map(link => ({ link })), docs: cp.docs.map(link => ({ link })), extraction: cp.extraction, edits: [],
+        cpPhotos: { package: [{ data: PNG }] } },
+      { lineIndex: 3, excluded: true, product: 'Піддон' }
+    ]
+  };
+  const w = env.__post(payload);
+  const H1 = inc.rows[0];
+  const idx = n => H1.indexOf(n);
+  ok('M1 запис: 2 рядки (виключений рядок не пишеться), лист надіслано одразу', w.result === 'success' && w.rows === 2 && w.mail === 'sent', JSON.stringify(w));
+  eq('M1 колонки A–T як були, нові — праворуч до AG', H1.slice(0, 20).concat(H1.slice(30, 33)), H.inc.concat(['recordId', 'emp_id', 'ID приймання', 'Правки контролера', 'Лист']));
+  const rows = inc.rows.slice(-2);
+  ok('M1 обидва рядки: постачальник, № і транспорт з шапки; S = acc-1/1, acc-1/2; AE = acc-1', rows.every(r => r[3] === 'Азеліс Україна' && r[4] === 'РН-0001463' && r[11] === '✅ Відповідає' && r[idx('ID приймання')] === 'acc-1')
+     && rows[0][18] === 'acc-1/1' && rows[1][18] === 'acc-1/2');
+  ok('M1 позиції: товар, партія, кількість, дати', rows[0][5] === 'ADD-D-002 Консервант' && rows[0][7] === '6338' && rows[0][8] === '980 кг' && rows[1][5] === 'ADD-D-001 Антиоксидант' && rows[1][9] === '2026-08-18');
+  eq('M1 «Перевірка з накладною» без ШІ: кількість 980 ≠ 1000 — розбіжність, рядок 2 — ✅', [rows[0][idx('Перевірка з накладною')], rows[1][idx('Перевірка з накладною')]],
+     ['⚠️ розбіжності (рядок 1): Кількість — введено «980 кг», у накладній «1000 кг»', '✅ (рядок 2)']);
+  ok('M1 «Звірка документів ШІ» і партія/дати виробника — з перевірки позиції', rows[1][idx('Звірка документів ШІ')] === '✅ Збігається' && rows[1][idx('Партія виробника (ШІ)')] === 'L123'
+     && rows[1][idx('Дата виробництва (ШІ)')] === '18.08.2026' && rows[1][idx('Придатний до (ШІ)')] === '17.08.2028');
+  eq('M1 «Правки контролера»: шапка і позиція, було → стало', rows[0][idx('Правки контролера')], 'Шапка · Постачальник: ШІ «ТОВ «Азеліс Україна»» → «Азеліс Україна»; Кількість: ШІ «1000 кг» → «980 кг»');
+  ok('M1 «Лист» = ✅ надіслано; коментар позиції + загальний', /^✅ надіслано/.test(rows[0][idx('Лист')]) && rows[0][16] === 'недовіз 20 кг · загальний: приймання без зауважень' && rows[1][16] === 'загальний: приймання без зауважень');
+  ok('M1 фото: документ і маркування — ті самі посилання, точки з підписом, фото звіту в R', rows[1][idx('Фото документа якості')] === cp.docs.join('; ') && /^Транспорт: https.*\nПакування: https/.test(rows[1][idx('Фото контрольних точок')]) && /drive\.google\.com/.test(rows[0][17]));
+  eq('M2 рівно один лист на все приймання', env.__state.sent.length, sent0 + 1);
+  const mail = env.__state.sent[env.__state.sent.length - 1];
+  ok('M2 тема: «⚠️ УВАГА! QC Приймання: постачальник, № … від …, 2 позиції» (є розбіжність кількості)', mail.subject === '⚠️ УВАГА! QC Приймання: Азеліс Україна, № РН-0001463 від 03.12.2026 · 2 позиції', mail.subject);
+  ok('M2 у листі обидва товари, правки, виключений рядок і розбіжність', /ADD-D-002 Консервант/.test(mail.body) && /ADD-D-001 Антиоксидант/.test(mail.body) && /Правки контролера: Шапка · Постачальник/.test(mail.body)
+     && /Не включено в приймання:\n  рядок 3: Піддон — не стосується QC/.test(mail.body) && /<table/.test(mail.htmlBody) && /980 кг/.test(mail.htmlBody));
+  const names = mail.attachments.map(bname);
+  ok('M2 вкладення без дублів: накладна, 2 документи, 2 маркування, транспорт, пакування, фото звіту = 8', names.length === 8 && /^Invoice_/.test(names[0]) && names.filter(n => /Incoming_Docs_/.test(n)).length === 2, names.join(' | '));
+  const rowsBefore = inc.rows.length;
+  const again = env.__post(payload);
+  ok('M3 повтор із черги пристрою — duplicate, ні рядків, ні листа', again.duplicate === true && inc.rows.length === rowsBefore && env.__state.sent.length === sent0 + 1);
+  const hist = env.__post({ action: 'getData', token, deviceId: 'tab-1', section: 'incoming', employee: 'all', dateStart: iso(1), dateEnd: iso(0) });
+  const it = (hist.items || []).find(x => /Консервант/.test(x.summary));
+  ok('M4 історія: правки і ID приймання в звіті, статуси звірки', !!it && /Правки контролера: Шапка/.test(it.report) && /ID приймання: acc-1/.test(it.report) && /^⚠️/.test(it.invoiceCheck));
+}
 
-  env.__post(Object.assign({}, baseRec, { recordId: 'rid-inc-3', product: 'Модифікований крохмаль ClearmCH 30 20', quantity: '1000кг', invoicePhoto: { data: PNG }, invoiceCheck: { status: 'pending', reason: 'немає мережі' }, cpPhotos: {} }));
-  row = incSheet.rows[incSheet.getLastRow() - 1];
-  ok('L5 офлайн: фото накладної з запису збережено (Invoice_…), ID порожній, Z «⏳ не виконана (немає мережі)»', /drive\.google\.com/.test(row[20]) && row[24] === '' && row[25] === '⏳ не виконана (немає мережі)' && env.__state.files.some(f => /^Incoming_Invoice_/.test(f.name)));
-
-  env.__post(Object.assign({}, baseRec, { recordId: 'rid-inc-4', quantity: '604.2кг', invoiceId: r1.invoiceId, invoicePhotoLink: r1.photoLink,
-    invoiceCheck: { status: 'mismatch', lineIndex: 2, mismatches: [{ field: 'Кількість', entered: '604.2кг', invoice: '25 кг' }], comment: 'решту довезуть завтра' },
-    cpPhotos: { docs: [{ data: PNG }], marking: [{ data: PNG }] } }));
-  row = incSheet.rows[incSheet.getLastRow() - 1];
-  eq('L5 «Дані вірні» з коментарем → Z з таблицею розбіжностей і коментарем', row[25], '⚠️ розбіжності (рядок 2): Кількість — введено «604.2кг», у накладній «25 кг» · коментар контролера: решту довезуть завтра');
-
-  // --- черга тригера ---
-  const calls0 = env.__state.fetchCalls.length, sent0 = env.__state.sent.length, invRows0 = invSheet.rows.length;
+// =====================================================================
+group('N. Черга: довершує звірку і шле той самий один лист');
+{
+  // 1) одна позиція без перевірки на пристрої → лист чекає черги
+  const env = envAll({ props: GEM, ai: responder(DOCS_OK) });
+  const token = login(env, '7777').token;
+  const inc = env.SpreadsheetApp.openById(DATA_ID).getSheetByName('Вхідний контроль');
+  const r1 = env.__post({ action: 'recognizeInvoice', token, deviceId: 'tab-1', photo: { data: PNG } });
+  const cp = env.__post({ action: 'checkPosition', token, deviceId: 'tab-1', invoiceId: r1.invoiceId, lineIndex: 2, product: 'ADD-D-001 Антиоксидант', marking: [{ data: PNG }], docs: [{ data: PNG }] });
+  const base = { type: 'incoming', token, deviceId: 'tab-1', time: stamp(0, 10, 0).slice(0, 16).replace(' ', ', '), supplier: 'ТОВ «Азеліс Україна»', docNum: 'РН-0001463',
+    transport: { check: '✅ Відповідає' }, files: [] };
+  const posOk = { lineIndex: 2, product: 'ADD-D-001 Антиоксидант', category: 'raw', batch: '6340', quantity: '25 кг', prodDate: '2026-08-18', expDate: '2028-08-17',
+    checkPackage: '✅ Ціле', checkMarking: '✅ Відповідає', checkDocs: '✅ Наявні/ОК', checkOrganoleptic: '✅ Відповідає',
+    marking: cp.marking.map(link => ({ link })), docs: cp.docs.map(link => ({ link })), extraction: cp.extraction };
+  const posLate = Object.assign({}, posOk, { lineIndex: 1, product: 'ADD-D-002 Консервант', batch: '6341', quantity: '1000 кг', marking: [{ data: PNG }], docs: [{ data: PNG }], extraction: null });
+  const sent0 = env.__state.sent.length;
+  const w = env.__post(Object.assign({}, base, { recordId: 'acc-2', invoiceId: r1.invoiceId, invoicePhotoLink: r1.photoLink, positions: [posOk, posLate] }));
+  const H1 = inc.rows[0]; const idx = n => H1.indexOf(n);
+  let rows = inc.rows.slice(-2);
+  ok('N1 позиція без перевірки → «⏳ в черзі», лист відкладено, обидва рядки «⏳ після звірки ШІ»', w.mail === 'deferred' && rows[1][idx('Звірка документів ШІ')] === '⏳ в черзі'
+     && rows.every(r => r[idx('Лист')] === '⏳ після звірки ШІ') && env.__state.sent.length === sent0 && env.__state.props.has('acc_acc-2'));
   env.processIncomingQueue();
-  const rows = incSheet.rows;
-  const byId = id => rows.find(r => r[18] === id);
-  const rA = byId('rid-inc-1');
-  ok('L6 запис 1: партія документа ≠ маркуванню → ❌ у форматі «що: А — / Б —», AB–AD заповнені',
-     /^❌ партія виробника: документ якості — L123 \/ маркування — L124$/.test(rA[26]) && rA[27] === 'L123' && rA[28] === '18.08.2026' && rA[29] === '17.08.2028', JSON.stringify(rA.slice(26)));
-  // черга йде знизу вгору: спочатку запис 4 (1 документ + 1 маркування + накладна = 3 фото), потім запис 1 (2 + 1 + 1 = 4)
-  const mms = env.__state.sent.filter(m => /Невідповідність документів/.test(m.subject));
-  const mm = mms[mms.length - 1];
-  ok('L6 лист: тема «❌ Невідповідність документів: постачальник, товар, партія», 4 фото (накладна + 2 документи + маркування), без подвійного ⚠️',
-     mms.length === 2 && mm.subject === '❌ Невідповідність документів: Азеліс Україна, ' + PRODUCT + ', партія 6335' && mm.attachments.length === 4 && mms[0].attachments.length === 3 && /<table/.test(mm.htmlBody),
-     mm && (mm.subject + ' / вкладень ' + mms.map(m => m.attachments.length).join(',')));
-  const rB = byId('rid-inc-2');
-  eq('L6 запис 2 (документ відсутній) черга не чіпає', rB[26], '❌ документ якості відсутній');
-  const rC = byId('rid-inc-3');
-  ok('L6 офлайн-запис: накладну розпізнано з Drive, ID записано, нові рядки в «Накладні ШІ», Z звірено сервером (крохмаль → рядок 1)',
-     /^INV-/.test(rC[24]) && rC[24] !== r1.invoiceId && invSheet.rows.length === invRows0 + 2 && rC[25] === '✅ (рядок 1) · сервер', JSON.stringify(rC.slice(24, 27)));
-  eq('L6 офлайн-запис без фото документа якості → статус без повторів', rC[26], '⚠️ немає фото документа якості');
-  const rD = byId('rid-inc-4');
-  ok('L6 запис 4 теж звірено', /^❌ партія виробника/.test(rD[26]));
+  rows = inc.rows.slice(-2);
+  ok('N1 черга звірила документи другої позиції і надіслала ОДИН лист з обома', rows[1][idx('Звірка документів ШІ')] === '✅ Збігається' && env.__state.sent.length === sent0 + 1
+     && rows.every(r => /^✅ надіслано/.test(r[idx('Лист')])) && !env.__state.props.has('acc_acc-2'), JSON.stringify(rows.map(r => r[idx('Лист')])));
+  const mail = env.__state.sent[env.__state.sent.length - 1];
+  ok('N1 лист: обидва товари і статус звірки', /ADD-D-001/.test(mail.body) && /ADD-D-002/.test(mail.body) && /Звірка документів ШІ: ✅ Збігається/.test(mail.body));
   const calls1 = env.__state.fetchCalls.length;
   env.processIncomingQueue();
-  eq('L6 другий прохід: усе зроблено, до ШІ не ходить', env.__state.fetchCalls.length, calls1);
-  ok('L6 у «Помилки сканера» нічого від вхідного контролю', !(book.getSheetByName('Помилки сканера') && book.getSheetByName('Помилки сканера').rows.some(r => r[1] === 'Вхідний контроль')));
+  ok('N1 наступний прохід: ні ШІ, ні листів', env.__state.fetchCalls.length === calls1 && env.__state.sent.length === sent0 + 1);
 
-  // --- усе збігається ---
-  {
-    const e5 = envAll({ props: GEM, ai: responder(DOCS_OK) });
-    const t5 = login(e5, '7777').token;
-    const inv5 = e5.__post({ action: 'recognizeInvoice', token: t5, deviceId: 'tab-1', photo: { data: PNG } });
-    e5.__post(Object.assign({}, baseRec, { token: t5, recordId: 'rid-ok', invoiceId: inv5.invoiceId, invoicePhotoLink: inv5.photoLink, invoiceCheck: { status: 'ok', lineIndex: 2 }, cpPhotos: { docs: [{ data: PNG }], marking: [{ data: PNG }] } }));
-    const sentN = e5.__state.sent.length;
-    e5.processIncomingQueue();
-    const sh = e5.SpreadsheetApp.openById(DATA_ID).getSheetByName('Вхідний контроль');
-    const rr = sh.rows[sh.getLastRow() - 1];
-    ok('L7 збігається → «✅ Збігається», партія виробника записана, листа немає', rr[26] === '✅ Збігається' && rr[27] === 'L123' && e5.__state.sent.length === sentN, rr[26]);
-    const prompt = promptOf(e5.__state.fetchCalls[e5.__state.fetchCalls.length - 1].params);
-    ok('L7 ШІ отримав рядок накладної і обидва фото (1 стор. документа + 1 маркування)', /1 стор\. документа якості .*потім 1 фото маркування/.test(prompt) && /GENU pectin type LM-14 AG/.test(prompt)
-       && e5.__state.fetchCalls[e5.__state.fetchCalls.length - 1].body.contents[0].parts.length === 3);
-  }
+  // 2) повністю офлайн: накладна і всі фото — в записі
+  const sent1 = env.__state.sent.length, inv0 = env.SpreadsheetApp.openById(DATA_ID).getSheetByName('Накладні ШІ').rows.length;
+  const off = env.__post(Object.assign({}, base, { recordId: 'acc-3', invoicePhoto: { data: PNG }, positions: [
+    Object.assign({}, posLate, { lineIndex: 0, product: 'ADD-D-001 Антиоксидант', quantity: '25 кг', batch: '6342' }),
+    Object.assign({}, posLate, { lineIndex: 0, product: 'ADD-D-002 Консервант', quantity: '900 кг', batch: '6343' })] }));
+  rows = inc.rows.slice(-2);
+  ok('N2 офлайн: фото накладної збережено, Z «⏳ не виконана», AA «⏳», лист чекає', off.mail === 'deferred' && rows.every(r => /drive\.google\.com/.test(r[idx('Фото накладної')]) && /^⏳ не виконана/.test(r[idx('Перевірка з накладною')]) && r[idx('Звірка документів ШІ')] === '⏳ в черзі'));
+  env.processIncomingQueue();
+  rows = inc.rows.slice(-2);
+  const invAfter = env.SpreadsheetApp.openById(DATA_ID).getSheetByName('Накладні ШІ').rows.length;
+  ok('N2 черга: накладну розпізнано ОДИН раз для обох позицій, ID в обох рядках', invAfter === inv0 + 2 && rows[0][idx('ID накладної')] && rows[0][idx('ID накладної')] === rows[1][idx('ID накладної')], invAfter + ' / ' + inv0);
+  eq('N2 рядки зіставлено ШІ, кількість 900 ≠ 1000 — розбіжність', [rows[0][idx('Перевірка з накладною')], rows[1][idx('Перевірка з накладною')]],
+     ['✅ (рядок 2) · сервер', '⚠️ розбіжності (рядок 1): Кількість — введено «900 кг», у накладній «1000 кг» · сервер']);
+  ok('N2 документи обох позицій звірено, і пішов один лист', rows.every(r => r[idx('Звірка документів ШІ')] === '✅ Збігається') && env.__state.sent.length === sent1 + 1
+     && /УВАГА/.test(env.__state.sent[env.__state.sent.length - 1].subject));
 
-  // --- помилка ШІ: 3 спроби, «Помилки сканера» ---
-  {
-    let fails = true;
-    const e6 = envAll({ props: GEM, ai: (url, params) => fails && /звіряєш документи/.test(promptOf(params)) ? { code: 500, body: '{"error":{"message":"Internal error encountered.","status":"INTERNAL"}}' } : responder(DOCS_OK)(url, params) });
-    const t6 = login(e6, '7777').token;
-    const inv6 = e6.__post({ action: 'recognizeInvoice', token: t6, deviceId: 'tab-1', photo: { data: PNG } });
-    e6.__post(Object.assign({}, baseRec, { token: t6, recordId: 'rid-err', invoiceId: inv6.invoiceId, invoicePhotoLink: inv6.photoLink, invoiceCheck: { status: 'ok', lineIndex: 2 }, cpPhotos: { docs: [{ data: PNG }], marking: [{ data: PNG }] } }));
-    const sh = e6.SpreadsheetApp.openById(DATA_ID).getSheetByName('Вхідний контроль');
-    const cell = () => sh.rows[sh.getLastRow() - 1][26];
-    e6.processIncomingQueue();
-    ok('L8 збій ШІ → «⚠️ помилка ШІ 1/3: …»', /^⚠️ помилка ШІ 1\/3: Internal error/.test(cell()), cell());
-    const errSheet = e6.SpreadsheetApp.openById(DATA_ID).getSheetByName('Помилки сканера');
-    ok('L8 рядок у «Помилки сканера»: Джерело = Вхідний контроль, Сторона = звірка документів', errSheet && errSheet.rows[0].join('|') === 'Час|Джерело|Варник|№ Завдання|Сторона|Повідомлення'
-       && errSheet.rows[1][1] === 'Вхідний контроль' && errSheet.rows[1][2] === 'Попадюк А.М.' && errSheet.rows[1][4] === 'звірка документів');
-    e6.processIncomingQueue();
-    ok('L8 другий прохід → 2/3', /^⚠️ помилка ШІ 2\/3/.test(cell()));
-    e6.processIncomingQueue();
-    ok('L8 третій прохід → остаточно «не вдалося (3/3)»', /^⚠️ помилка ШІ: не вдалося \(3\/3\)/.test(cell()), cell());
-    const n = e6.__state.fetchCalls.length;
-    e6.processIncomingQueue();
-    eq('L8 після трьох спроб ШІ більше не викликається', e6.__state.fetchCalls.length, n);
-    fails = false;
-  }
+  // 3) без ключа: лист іде одразу, черга мовчить; ключ зʼявився — звірка, але без другого листа
+  const e3 = envAll({ ai: responder(DOCS_OK) });
+  const t3 = login(e3, '7777').token;
+  const s3 = e3.__state.sent.length;
+  const w3 = e3.__post(Object.assign({}, base, { token: t3, recordId: 'acc-4', invoicePhoto: { data: PNG }, positions: [Object.assign({}, posLate, { lineIndex: 0 })] }));
+  const sh3 = e3.SpreadsheetApp.openById(DATA_ID).getSheetByName('Вхідний контроль');
+  ok('N3 без GEMINI_API_KEY: лист надіслано одразу, AA «⏳ в черзі»', w3.mail === 'sent' && e3.__state.sent.length === s3 + 1 && sh3.rows[sh3.getLastRow() - 1][idx('Звірка документів ШІ')] === '⏳ в черзі');
+  e3.processIncomingQueue(); e3.processIncomingQueue();
+  ok('N3 без ключа черга не ходить до Google і не шле листів', e3.__state.fetchCalls.length === 0 && e3.__state.sent.length === s3 + 1);
+  e3.__state.props.set('GEMINI_API_KEY', 'k');
+  e3.processIncomingQueue();
+  const r3 = sh3.rows[sh3.getLastRow() - 1];
+  ok('N3 ключ зʼявився → звірка заповнена, другого листа немає', r3[idx('Звірка документів ШІ')] === '✅ Збігається' && /^INV-/.test(r3[idx('ID накладної')]) && e3.__state.sent.length === s3 + 1);
 
-  // --- без ключа ШІ черга чекає, спроби не витрачає ---
-  {
-    const e7 = envAll({ ai: responder(DOCS_OK) });
-    const t7 = login(e7, '7777').token;
-    e7.__post(Object.assign({}, baseRec, { token: t7, recordId: 'rid-nokey', invoicePhoto: { data: PNG }, invoiceCheck: { status: 'pending', reason: 'Ключ ШІ не задано' }, cpPhotos: { docs: [{ data: PNG }], marking: [{ data: PNG }] } }));
-    const sh = e7.SpreadsheetApp.openById(DATA_ID).getSheetByName('Вхідний контроль');
-    const before = sh.rows[sh.getLastRow() - 1].slice(25, 27).join(' | ');
-    e7.processIncomingQueue(); e7.processIncomingQueue(); e7.processIncomingQueue();
-    const after = sh.rows[sh.getLastRow() - 1].slice(25, 27).join(' | ');
-    ok('L8b без GEMINI_API_KEY три проходи черги нічого не змінюють і не ходять до Google', before === after && /^⏳ не виконана/.test(after) && /⏳ в черзі$/.test(after) && e7.__state.fetchCalls.length === 0, after);
-    e7.__state.props.set('GEMINI_API_KEY', 'k');
-    e7.processIncomingQueue();
-    const done = sh.rows[sh.getLastRow() - 1];
-    ok('L8b ключ зʼявився → наступний прохід розпізнає накладну і звіряє документи', /^INV-/.test(done[24]) && done[26] === '✅ Збігається', JSON.stringify(done.slice(24, 27)));
-  }
+  // 4) ШІ падає: 3 спроби, «Помилки сканера», лист після остаточного статусу
+  let fails = true;
+  const e4 = envAll({ props: GEM, ai: responder(DOCS_OK, (u, p, n, pr) => fails && /ДОКУМЕНТ ЯКОСТІ/.test(pr) ? { code: 500, body: '{"error":{"message":"Internal error encountered.","status":"INTERNAL"}}' } : undefined) });
+  const t4 = login(e4, '7777').token;
+  const i4 = e4.__post({ action: 'recognizeInvoice', token: t4, deviceId: 'tab-1', photo: { data: PNG } });
+  const s4 = e4.__state.sent.length;
+  e4.__post(Object.assign({}, base, { token: t4, recordId: 'acc-5', invoiceId: i4.invoiceId, invoicePhotoLink: i4.photoLink, positions: [Object.assign({}, posLate, { lineIndex: 1 })] }));
+  const sh4 = e4.SpreadsheetApp.openById(DATA_ID).getSheetByName('Вхідний контроль');
+  const cell = () => sh4.rows[sh4.getLastRow() - 1][idx('Звірка документів ШІ')];
+  e4.processIncomingQueue();
+  ok('N4 збій ШІ → «⚠️ помилка ШІ 1/3», лист ще чекає', /^⚠️ помилка ШІ 1\/3: Internal error/.test(cell()) && e4.__state.sent.length === s4, cell());
+  const errs = e4.SpreadsheetApp.openById(DATA_ID).getSheetByName('Помилки сканера');
+  ok('N4 «Помилки сканера»: Джерело = Вхідний контроль', errs && errs.rows[1][1] === 'Вхідний контроль' && errs.rows[1][4] === 'звірка документів');
+  e4.processIncomingQueue(); e4.processIncomingQueue();
+  ok('N4 після 3 спроб — остаточно, і тоді пішов один лист', /^⚠️ помилка ШІ: не вдалося \(3\/3\)/.test(cell()) && e4.__state.sent.length === s4 + 1, cell());
 
-  // --- тригер і історія ---
+  // 5) лист не чекає довше 90 хв
+  const e5 = envAll({ props: GEM, ai: responder(DOCS_OK, (u, p, n, pr) => /ДОКУМЕНТ ЯКОСТІ/.test(pr) ? { code: 503, body: '{"error":{"message":"The model is overloaded.","status":"UNAVAILABLE"}}' } : undefined) });
+  const t5 = login(e5, '7777').token;
+  const i5 = e5.__post({ action: 'recognizeInvoice', token: t5, deviceId: 'tab-1', photo: { data: PNG } });
+  const s5 = e5.__state.sent.length;
+  e5.__post(Object.assign({}, base, { token: t5, recordId: 'acc-6', invoiceId: i5.invoiceId, invoicePhotoLink: i5.photoLink, positions: [Object.assign({}, posLate, { lineIndex: 1 })] }));
+  const meta = JSON.parse(e5.__state.props.get('acc_acc-6')); meta.at = Date.now() - 100 * 60000; e5.__state.props.set('acc_acc-6', JSON.stringify(meta));
+  e5.processIncomingQueue();
+  const sh5 = e5.SpreadsheetApp.openById(DATA_ID).getSheetByName('Вхідний контроль');
+  ok('N5 через 90 хв лист іде і без завершеної звірки, з позначкою', e5.__state.sent.length === s5 + 1 && /звірка ШІ не завершена/.test(sh5.rows[sh5.getLastRow() - 1][idx('Лист')]));
+
+  // 6) стара сторінка (до 3.2): один товар полями верхнього рівня
+  const e6 = envAll({ props: GEM, ai: responder(DOCS_OK) });
+  const t6 = login(e6, '7777').token;
+  const i6 = e6.__post({ action: 'recognizeInvoice', token: t6, deviceId: 'tab-1', photo: { data: PNG } });
+  const s6 = e6.__state.sent.length;
+  const w6 = e6.__post({ type: 'incoming', token: t6, deviceId: 'tab-1', recordId: 'rid-old', time: stamp(0, 11, 0).slice(0, 16).replace(' ', ', '),
+    supplier: 'Азеліс Україна', docNum: 'РН-0001463', product: 'ADD-D-001 Антиоксидант', category: 'raw', batch: '6344', quantity: '25кг', prodDate: '2026-08-18', expDate: '2028-08-17',
+    checkTransport: '✅ Відповідає', checkPackage: '✅ Ціле', checkMarking: '✅ Відповідає', checkDocs: '✅ Наявні/ОК', checkOrganoleptic: '✅ Відповідає', comment: '', report: 'старий звіт',
+    files: [], invoiceId: i6.invoiceId, invoicePhotoLink: i6.photoLink, invoiceCheck: { status: 'ok', lineIndex: 2 }, cpPhotos: { docs: [{ data: PNG }], marking: [{ data: PNG }] } });
+  const sh6 = e6.SpreadsheetApp.openById(DATA_ID).getSheetByName('Вхідний контроль');
+  const r6 = sh6.rows[sh6.getLastRow() - 1];
+  ok('N6 стара сторінка: один рядок, S = recordId як раніше, Z з її перевірки, лист чекає черги', w6.rows === 1 && r6[18] === 'rid-old' && r6[idx('Перевірка з накладною')] === '✅ (рядок 2)' && w6.mail === 'deferred' && e6.__state.sent.length === s6);
+  e6.processIncomingQueue();
+  ok('N6 черга звірила і надіслала один лист', sh6.rows[sh6.getLastRow() - 1][idx('Звірка документів ШІ')] === '✅ Збігається' && e6.__state.sent.length === s6 + 1);
+
+  // 7) запобіжник від двох одночасних проходів
+  const e7 = envAll({ props: GEM, ai: responder(DOCS_OK) });
+  const t7 = login(e7, '7777').token;
+  e7.__post(Object.assign({}, base, { token: t7, recordId: 'acc-7', invoicePhoto: { data: PNG }, positions: [Object.assign({}, posLate, { lineIndex: 0 })] }));
+  e7.__state.props.set('QUEUE_BUSY_UNTIL', String(Date.now() + 60000));
+  e7.processIncomingQueue();
+  ok('N7 поки інший прохід працює — новий нічого не робить', e7.__state.fetchCalls.length === 0);
+  e7.__state.props.delete('QUEUE_BUSY_UNTIL');
+  e7.processIncomingQueue();
+  ok('N7 позначка знімається після проходу', !e7.__state.props.has('QUEUE_BUSY_UNTIL') && e7.__state.fetchCalls.length > 0);
+
+  // 9) пошта не пішла (квота) → колонка «Лист» не бреше, черга повторює, добу потому здається
+  const e9 = envAll({ props: GEM, ai: responder(DOCS_OK) });
+  const t9 = login(e9, '7777').token;
+  const sh9 = e9.SpreadsheetApp.openById(DATA_ID).getSheetByName('Вхідний контроль');
+  e9.__state.quota = 0;
+  const w9 = e9.__post(Object.assign({}, base, { token: t9, recordId: 'acc-9', positions: [Object.assign({}, posOk, { lineIndex: 0 })] }));
+  const r9 = () => sh9.rows[sh9.getLastRow() - 1];
+  ok('N9 квота вичерпана: запис є, mail = retry, «Лист» = «⏳ повтор листа…», а не «✅ надіслано»', w9.result === 'success' && w9.mail === 'retry'
+     && /^⏳ повтор листа/.test(r9()[idx('Лист')]) && e9.__state.sent.length === 0, w9.mail + ' / ' + r9()[idx('Лист')]);
+  const ev9 = e9.SpreadsheetApp.openById(DATA_ID).getSheetByName('Журнал_подій').rows.length;
+  e9.processIncomingQueue();
+  ok('N9 квоти досі нема — черга не читає фото і не засмічує журнал подій', e9.__state.sent.length === 0 && e9.SpreadsheetApp.openById(DATA_ID).getSheetByName('Журнал_подій').rows.length === ev9);
+  e9.__state.quota = 100;
+  e9.processIncomingQueue();
+  ok('N9 квота повернулась → черга надіслала ОДИН лист, «Лист» = ✅', e9.__state.sent.length === 1 && /^✅ надіслано/.test(r9()[idx('Лист')]));
+  e9.processIncomingQueue();
+  ok('N9 наступний прохід листа не дублює', e9.__state.sent.length === 1);
+  e9.__state.quota = 0;
+  e9.__post(Object.assign({}, base, { token: t9, recordId: 'acc-9b', positions: [Object.assign({}, posOk, { lineIndex: 0, batch: '6399' })] }));
+  const meta9 = JSON.parse(e9.__state.props.get('acc_acc-9b'));
+  meta9.at = Date.now() - 25 * 3600e3;
+  e9.__state.props.set('acc_acc-9b', JSON.stringify(meta9));
+  e9.__state.quota = 100;
+  const realSend = e9.MailApp.sendEmail;
+  e9.MailApp.sendEmail = () => { throw new Error('Service invoked too many times'); };
+  e9.processIncomingQueue();
+  e9.MailApp.sendEmail = realSend;
+  ok('N9 лист не йде понад добу → «❌ не надіслано (див. Журнал_подій)», повторів більше нема', r9()[idx('Лист')] === '❌ не надіслано (див. Журнал_подій)' && !e9.__state.props.has('acc_acc-9b'), r9()[idx('Лист')]);
+
   env.installTriggers(); env.installTriggers();
-  ok('L9 installTriggers двічі → один тригер processIncomingQueue кожні 5 хв', env.__state.triggers.length === 1 && env.__state.triggers[0].getHandlerFunction() === 'processIncomingQueue' && env.__state.triggers[0].minutes === 5);
-  const hist = env.__post({ action: 'getData', token, deviceId: 'tab-1', section: 'incoming', employee: 'all', dateStart: iso(1), dateEnd: iso(0) });
-  const it = (hist.items || []).find(x => /Пектин/.test(x.summary) && /партія виробника/.test(x.verify) && /^✅/.test(x.invoiceCheck));
-  ok('L9 історія віддає статус звірки, перевірку з накладною і всі фото (документ, маркування) для значка ✅/❌/⏳', !!it && /^❌/.test(it.verify) && /^✅/.test(it.invoiceCheck) && it.photo.split(',').length >= 4 && /Звірка документів ШІ/.test(it.report), it && JSON.stringify([it.verify, it.invoiceCheck, it.photo.split(',').length]));
+  ok('N8 installTriggers двічі → один тригер кожні 5 хв', env.__state.triggers.length === 1 && env.__state.triggers[0].minutes === 5);
+  const ev = env.SpreadsheetApp.openById(DATA_ID).getSheetByName('Журнал_подій').rows;
+  ok('N8 версія в журналі подій записується як текст (з апострофом), не як дата', String(ev[ev.length - 1][7]).indexOf("'3.") === 0, ev[ev.length - 1][7]);
 }
 
 console.log(`\n${fail ? '✗' : '✓'} пройдено ${pass}, провалено ${fail}`);

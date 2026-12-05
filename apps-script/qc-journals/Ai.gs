@@ -5,12 +5,16 @@
 //  Налаштування проєкту → Властивості скрипта), у фронтенд не потрапляють:
 //    GEMINI_API_KEY   — ключ із Google AI Studio (обов'язково)
 //    GEMINI_MODEL     — закріпити одну модель (необов'язково)
+//    GEMINI_THINKING  — рівень «роздумів»: minimal | low | medium | high | off
+//                       (типово low: для читання документів досить, і втричі швидше)
 //    GEMINI_MODEL_OK  — службова: остання модель, що реально відповіла
 //
 //  Механізм той самий, що в сканері варок («Варки AI»): generateContent з
-//  temperature 0 і responseMimeType application/json, моделі пробуються по
-//  черзі, бо Google закриває старі, а ListModels їх ще показує. Різниця одна:
-//  виклик іде через UrlFetchApp, а не з браузера.
+//  responseMimeType application/json, моделі пробуються по черзі, бо Google
+//  закриває старі, а ListModels їх ще показує. Виклик іде через UrlFetchApp.
+//  temperature більше НЕ шлемо: з Gemini 3.6 Flash вона ігнорується, а нові
+//  моделі на неї відповідають 400 (лист Google AI Studio від 07.10.2026).
+//  Замість thinking_budget — thinkingLevel.
 // =========================================================================
 
 const AI_ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta/models/';
@@ -62,16 +66,35 @@ function aiBusy_(err) {
   return err.httpStatus === 429 || err.httpStatus === 503 || /overloaded|resource_exhausted|unavailable|rate limit/.test(t);
 }
 
+function aiThinkingLevel_(model) {
+  const level = String(aiProps_().getProperty('GEMINI_THINKING') || 'low').trim().toLowerCase();
+  if (!level || level === 'off') return '';
+  if (aiProps_().getProperty('GEMINI_NO_THINKING_' + model)) return '';   // модель рівня не приймає
+  return level;
+}
+
 function aiCallOnce_(model, parts, json) {
-  const payload = { contents: [{ parts: parts }], generationConfig: { temperature: 0 } };
+  const level = aiThinkingLevel_(model);
+  const payload = { contents: [{ parts: parts }], generationConfig: {} };
   if (json) payload.generationConfig.responseMimeType = 'application/json';
-  const res = UrlFetchApp.fetch(AI_ENDPOINT + model + ':generateContent?key=' + encodeURIComponent(aiKey_()), {
-    method: 'post', contentType: 'application/json',
-    payload: JSON.stringify(payload), muteHttpExceptions: true
-  });
-  const code = res.getResponseCode();
+  if (level) payload.generationConfig.thinkingConfig = { thinkingLevel: level };
+  const send = function (body) {
+    return UrlFetchApp.fetch(AI_ENDPOINT + model + ':generateContent?key=' + encodeURIComponent(aiKey_()), {
+      method: 'post', contentType: 'application/json',
+      payload: JSON.stringify(body), muteHttpExceptions: true
+    });
+  };
+  let res = send(payload);
+  let code = res.getResponseCode();
   let data = {};
   try { data = JSON.parse(res.getContentText()); } catch (e) { /* не JSON — нижче впаде як HTTP */ }
+  // Модель не знає thinkingLevel (старіша або інша лінійка) — повторюємо без нього і запам'ятовуємо
+  if (code === 400 && level && /thinking/i.test(aiErrorText_(data, ''))) {
+    aiProps_().setProperty('GEMINI_NO_THINKING_' + model, '1');
+    delete payload.generationConfig.thinkingConfig;
+    res = send(payload); code = res.getResponseCode(); data = {};
+    try { data = JSON.parse(res.getContentText()); } catch (e) { /* див. вище */ }
+  }
   if (code !== 200) {
     const err = new Error(aiErrorText_(data, 'HTTP ' + code));
     err.httpStatus = code;
@@ -148,11 +171,7 @@ function aiImagePart_(photo) {
 }
 
 /** Файл із Drive за посиланням або id → частина запиту (з тим самим blob для вкладень). */
-function driveFileId_(link) {
-  const s = String(link || '').trim();
-  const m = s.match(/\/d\/([A-Za-z0-9_-]{10,})/) || s.match(/[?&]id=([A-Za-z0-9_-]{10,})/);
-  return m ? m[1] : (/^[A-Za-z0-9_-]{10,}$/.test(s) ? s : '');
-}
+// driveFileId_ — у Catalog.gs (одна функція на проєкт)
 function driveBlob_(link) {
   const id = driveFileId_(link);
   if (!id) return null;
@@ -261,6 +280,38 @@ function sameDate_(a, b) {
   const n = Math.min(x.length, y.length);
   return x.slice(0, n) === y.slice(0, n);
 }
+/** «24 міс.», «2 роки», «18 months», «365 діб» → { months } або { days }; інакше null. */
+function parseShelfLife_(value) {
+  const s = String(value || '').toLowerCase().replace(',', '.');
+  const m = s.match(/(\d+(?:\.\d+)?)\s*(міс|мес|month|mo\b|рок|рік|рокі|год|year|yr|діб|доб|дн|day|тиж|week)/);
+  if (!m) return null;
+  const n = parseFloat(m[1]), u = m[2];
+  if (/міс|мес|month|mo/.test(u)) return { months: Math.round(n) };
+  if (/рок|рік|год|year|yr/.test(u)) return { months: Math.round(n * 12) };
+  if (/тиж|week/.test(u)) return { days: Math.round(n * 7) };
+  return { days: Math.round(n) };
+}
+/** 'yyyy-mm-dd' + термін → 'yyyy-mm-dd' (той самий день через N місяців). */
+function addShelfLife_(isoDate, life) {
+  const m = String(isoDate || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m || !life) return '';
+  const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
+  if (life.months) {
+    const day = d.getUTCDate();
+    d.setUTCDate(1); d.setUTCMonth(d.getUTCMonth() + life.months);
+    const last = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate();
+    d.setUTCDate(Math.min(day, last));
+  } else if (life.days) {
+    d.setUTCDate(d.getUTCDate() + life.days);
+  }
+  return d.getUTCFullYear() + '-' + pad2_(d.getUTCMonth() + 1) + '-' + pad2_(d.getUTCDate());
+}
+/** Повна дата 'yyyy-mm-dd' або '' (місяць-рік для поля type=date не годиться). */
+function fullIsoDate_(value) {
+  const n = normDate_(value);
+  return /^\d{4}-\d{2}-\d{2}$/.test(n) ? n : '';
+}
+
 /** Партія виробника: без регістру, пробілів, дефісів і символу №. */
 function normBatch_(value) {
   return String(value || '').toUpperCase().replace(/[\s\-–—_№#\/]/g, '');
@@ -297,16 +348,42 @@ function promptMatchLine_(product, quantity, lines) {
     'Рядки: ' + JSON.stringify(list);
 }
 
-function promptDocsCheck_(ctx) {
-  return 'Ти звіряєш документи при прийманні сировини на харчовому виробництві. Фото йдуть у такому порядку: спочатку ' +
-    ctx.docPages + ' стор. документа якості (сертифікат якості, посвідчення якості або декларація виробника), потім ' +
-    ctx.markingPhotos + ' фото маркування на упаковці сировини. ' +
-    'Прочитай їх і витягни поля. Чого немає або не видно — null, нічого не вигадуй. Дати пиши як у документі (ДД.ММ.РРРР або ММ.РРРР). ' +
-    'Партію виробника пиши дослівно (lot, batch, партія, серія). Кількість у документі якості — числом з одиницею, якщо вона є.\n' +
-    'Для порівняння: товар у нас зветься «' + ctx.product + '»; рядок накладної постачальника: ' + JSON.stringify(ctx.invoiceLine || null) + '.\n' +
+/** Рядки накладної → товари нашого довідника (raw / packaging / label). */
+function promptMatchCatalog_(lines, catalog) {
+  const list = lines.map(function (l, i) {
+    return { рядок: i + 1, назва: l['назва'] || '', код: l['код_артикул'] || null, од: l['од_виміру'] || null, кількість: l['кількість'] === undefined ? null : l['кількість'] };
+  });
+  return 'Нижче — рядки накладної постачальника і наш довідник товарів трьох категорій: raw (сировина), ' +
+    'packaging (тара і пакування), label (етикетки). Для кожного рядка накладної знайди в довіднику ТОЙ САМИЙ товар. ' +
+    'Назви в нас і в постачальника різні (артикул, латиниця, скорочення, інший порядок слів), тому зіставляй за змістом: ' +
+    'матеріал, обʼєм, грамаж, формат, колір, торгова марка, артикул у дужках. Товар пиши ДОСЛІВНО рядком із довідника. ' +
+    'Якщо саме цього товару в довіднику немає — товар null, але категорію все одно вкажи за змістом. Нічого не підганяй. ' +
+    'Відповідь — лише JSON: {"позиції":[{"рядок":number,"категорія":"raw"|"packaging"|"label"|null,"товар":string|null,' +
+    '"впевненість":"висока"|"середня"|"низька"}]}.\n' +
+    'Рядки накладної: ' + JSON.stringify(list) + '\n' +
+    'Довідник raw: ' + JSON.stringify(catalog.raw || []) + '\n' +
+    'Довідник packaging: ' + JSON.stringify(catalog.packaging || []) + '\n' +
+    'Довідник label: ' + JSON.stringify(catalog.label || []);
+}
+
+/** Документ якості + маркування однієї позиції: що на фото насправді і які дані. */
+function promptPositionDocs_(ctx) {
+  return 'Ти перевіряєш документи при вхідному контролі сировини і матеріалів на харчовому виробництві. Фото йдуть у такому порядку: ' +
+    'спочатку ' + ctx.docPages + ' фото, які контролер зняв як ДОКУМЕНТ ЯКОСТІ (сертифікат якості, посвідчення якості, декларація ' +
+    'виробника, протокол випробувань), потім ' + ctx.markingPhotos + ' фото МАРКУВАННЯ на упаковці товару. ' +
+    (ctx.docPages ? '' : 'Документа якості немає — його поля постав null. ') +
+    'Для кожної групи спершу визнач, що насправді на фото: контролер міг помилково сфотографувати накладну, рахунок або щось інше. ' +
+    'Потім витягни поля. Чого немає або не видно — null, нічого не вигадуй і не переноси з іншої групи. Дати пиши як надруковано ' +
+    '(ДД.ММ.РРРР або ММ.РРРР). Партію (lot, batch, серія, партія) — дослівно. Якщо замість дати «придатний до» вказано лише термін ' +
+    '(«24 міс.», «2 роки») — пиши його в «термін_придатності». Кількість у документі якості — числом з одиницею.\n' +
+    'Порівняй назви за змістом (мова, скорочення і порядок слів можуть різнитися). Наш товар: «' + (ctx.product || '') + '». ' +
+    'Рядок накладної: ' + JSON.stringify(ctx.invoiceLine || null) + '.\n' +
     'Відповідь — лише JSON: {' +
-    '"документ_якості":{"назва_товару":string|null,"виробник":string|null,"партія_виробника":string|null,"дата_виробництва":string|null,"придатний_до":string|null,"кількість":string|null},' +
-    '"маркування":{"назва_товару":string|null,"партія_виробника":string|null,"дата_виробництва":string|null,"придатний_до":string|null},' +
-    '"назви_узгоджені":{"накладна_документ":boolean|null,"документ_маркування":boolean|null,"пояснення":string},' +
+    '"документ_якості":{"тип":"документ якості"|"накладна або рахунок"|"інше"|null,"назва_товару":string|null,"виробник":string|null,' +
+    '"партія_виробника":string|null,"дата_виробництва":string|null,"придатний_до":string|null,"термін_придатності":string|null,"кількість":string|null},' +
+    '"маркування":{"тип":"маркування упаковки"|"документ"|"інше"|null,"назва_товару":string|null,"виробник":string|null,' +
+    '"партія_виробника":string|null,"дата_виробництва":string|null,"придатний_до":string|null,"термін_придатності":string|null},' +
+    '"назви_узгоджені":{"накладна_документ":boolean|null,"документ_маркування":boolean|null,"накладна_маркування":boolean|null,' +
+    '"наш_товар_маркування":boolean|null,"пояснення":string},' +
     '"читабельність":"добре"|"частково"|"не читається"}';
 }

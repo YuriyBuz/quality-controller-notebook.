@@ -85,6 +85,8 @@ function makeEnv(opts) {
         if (fmt === 'yyyy-MM-dd_HH-mm') return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}_${pad(d.getHours())}-${pad(d.getMinutes())}`;
         if (fmt === 'yyyy-MM-dd') return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
         if (fmt === 'yyyyMMdd') return `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}`;
+        if (fmt === 'dd.MM.yyyy') return `${pad(d.getDate())}.${pad(d.getMonth() + 1)}.${d.getFullYear()}`;
+        if (fmt === 'dd.MM.yyyy HH:mm') return `${pad(d.getDate())}.${pad(d.getMonth() + 1)}.${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
         return String(d);
       },
       getUuid: () => crypto.randomUUID(),
@@ -147,7 +149,7 @@ function makeEnv(opts) {
   };
   vm.createContext(sandbox);
 
-  for (const f of ['Util.gs', 'Auth.gs', 'Code.gs', 'Catalog.gs', 'History.gs', 'Ai.gs', 'Invoice.gs', 'Verify.gs']) {
+  for (const f of ['Util.gs', 'Auth.gs', 'Code.gs', 'Catalog.gs', 'History.gs', 'Ai.gs', 'Invoice.gs', 'Verify.gs', 'Incoming.gs']) {
     let src = fs.readFileSync(DIR + f, 'utf8');
     if (f === 'Util.gs') {
       if (opts.sections) src = src.replace(/^const SECTIONS = \[.*\];$/m, 'const SECTIONS = ' + JSON.stringify(opts.sections) + ';');
