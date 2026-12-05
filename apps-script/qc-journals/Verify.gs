@@ -59,6 +59,9 @@ function rowNeeds_(row, c) {
 
 function processIncomingQueue() {
   if (SECTIONS.indexOf('incoming') === -1) return;
+  // Без ключа ШІ не чіпаємо черги взагалі: інакше кожен запис за 15 хв
+  // вичерпав би 3 спроби і лишився «не перевірено». Записи чекають з «⏳».
+  if (!aiEnabled_()) return;
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(5000)) return;                  // попередній прохід ще працює
   const started = Date.now();

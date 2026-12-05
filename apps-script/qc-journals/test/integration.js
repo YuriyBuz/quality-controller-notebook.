@@ -581,6 +581,7 @@ group('L. Вхідний контроль: накладна через ШІ, н�
   const w1 = env.__post(Object.assign({}, baseRec, { recordId: 'rid-inc-1', invoiceId: r1.invoiceId, invoicePhotoLink: r1.photoLink, invoiceCheck: { status: 'ok', lineIndex: 2 },
     cpPhotos: { docs: [{ data: PNG }, { data: PNG }], marking: [{ data: PNG }], transport: [{ data: PNG }] } }));
   const H1 = incSheet.rows[0];
+  ok('L5 сітку аркуша розширено з 26 до 30 колонок (A–AD), інакше запис падав би на AA', incSheet.getMaxColumns() === 30 && w1.result === 'success', 'maxColumns ' + incSheet.getMaxColumns() + ', ' + JSON.stringify(w1).slice(0, 160));
   eq('L5 колонки A–T як були', H1.slice(0, 20), H.inc.concat(['recordId', 'emp_id']));
   eq('L5 нові колонки U–AD за назвами й порядком', H1.slice(20, 30), ['Фото накладної', 'Фото документа якості', 'Фото маркування', 'Фото контрольних точок', 'ID накладної', 'Перевірка з накладною', 'Звірка документів ШІ', 'Партія виробника (ШІ)', 'Дата виробництва (ШІ)', 'Придатний до (ШІ)']);
   let row = incSheet.rows[incSheet.getLastRow() - 1];
@@ -670,6 +671,22 @@ group('L. Вхідний контроль: накладна через ШІ, н�
     e6.processIncomingQueue();
     eq('L8 після трьох спроб ШІ більше не викликається', e6.__state.fetchCalls.length, n);
     fails = false;
+  }
+
+  // --- без ключа ШІ черга чекає, спроби не витрачає ---
+  {
+    const e7 = envAll({ ai: responder(DOCS_OK) });
+    const t7 = login(e7, '7777').token;
+    e7.__post(Object.assign({}, baseRec, { token: t7, recordId: 'rid-nokey', invoicePhoto: { data: PNG }, invoiceCheck: { status: 'pending', reason: 'Ключ ШІ не задано' }, cpPhotos: { docs: [{ data: PNG }], marking: [{ data: PNG }] } }));
+    const sh = e7.SpreadsheetApp.openById(DATA_ID).getSheetByName('Вхідний контроль');
+    const before = sh.rows[sh.getLastRow() - 1].slice(25, 27).join(' | ');
+    e7.processIncomingQueue(); e7.processIncomingQueue(); e7.processIncomingQueue();
+    const after = sh.rows[sh.getLastRow() - 1].slice(25, 27).join(' | ');
+    ok('L8b без GEMINI_API_KEY три проходи черги нічого не змінюють і не ходять до Google', before === after && /^⏳ не виконана/.test(after) && /⏳ в черзі$/.test(after) && e7.__state.fetchCalls.length === 0, after);
+    e7.__state.props.set('GEMINI_API_KEY', 'k');
+    e7.processIncomingQueue();
+    const done = sh.rows[sh.getLastRow() - 1];
+    ok('L8b ключ зʼявився → наступний прохід розпізнає накладну і звіряє документи', /^INV-/.test(done[24]) && done[26] === '✅ Збігається', JSON.stringify(done.slice(24, 27)));
   }
 
   // --- тригер і історія ---

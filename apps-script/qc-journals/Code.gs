@@ -449,6 +449,11 @@ function ensureColumn_(sheet, name) {
   while (end > 0 && String(headers[end - 1]).trim() === '') end--;
 
   const col = end + 1;
+  // Новий аркуш має лише 26 колонок (A–Z). «Вхідний контроль» з колонками
+  // U–AD виходить за AA, і getRange за межами сітки кидає помилку — тоді не
+  // записався б жоден рядок. Розширюємо сітку перед записом заголовка.
+  const max = sheet.getMaxColumns();
+  if (col > max) sheet.insertColumnsAfter(max, col - max);
   sheet.getRange(1, col).setValue(name).setFontWeight('bold').setBackground('#e0f2f1');
   return col;
 }

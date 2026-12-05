@@ -8,7 +8,10 @@ const pad = n => (n < 10 ? '0' : '') + n;
 
 // ---------- таблиці в пам'яті ----------
 class Range {
-  constructor(sheet, r, c, nr, nc) { Object.assign(this, { sheet, r, c, nr, nc }); }
+  constructor(sheet, r, c, nr, nc) {
+    if (c + nc - 1 > sheet.maxColumns) throw new Error('Exception: The coordinates of the range are outside the dimensions of the sheet.');
+    Object.assign(this, { sheet, r, c, nr, nc });
+  }
   getValues() {
     const out = [];
     for (let i = 0; i < this.nr; i++) {
@@ -35,12 +38,18 @@ class Range {
   setBackground() { return this; }
 }
 class Sheet {
-  constructor(name, rows) { this.name = name; this.rows = (rows || []).map(r => r.slice()); }
+  constructor(name, rows, maxColumns) {
+    this.name = name; this.rows = (rows || []).map(r => r.slice());
+    // як у справжній таблиці: новий аркуш має 26 колонок (A–Z), ширший — якщо дані ширші
+    this.maxColumns = Math.max(maxColumns || 26, this.rows.reduce((m, r) => Math.max(m, r.length), 0));
+  }
+  getMaxColumns() { return this.maxColumns; }
+  insertColumnsAfter(after, n) { this.maxColumns += n; return this; }
   getName() { return this.name; }
   getLastRow() { return this.rows.length; }
   getLastColumn() { return this.rows.reduce((m, r) => Math.max(m, r.length), 0); }
   getRange(r, c, nr, nc) { return new Range(this, r, c, nr === undefined ? 1 : nr, nc === undefined ? 1 : nc); }
-  appendRow(arr) { this.rows.push(arr.slice()); return this; }
+  appendRow(arr) { this.rows.push(arr.slice()); this.maxColumns = Math.max(this.maxColumns, arr.length); return this; }
   setFrozenRows() { return this; }
 }
 class Book {
