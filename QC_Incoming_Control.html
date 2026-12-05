@@ -1313,6 +1313,24 @@ label.shot.add{cursor:pointer}
         const STATE_TTL_MS = 12 * 60 * 60 * 1000;
         const INVOICES_KEY = 'qc_invoices_today_v1';
 
+        // Сторінка новіша за сервер (бекенд < 3.2.0 не знає позицій): тоді кожна позиція
+        // йде окремим записом старого формату — дані не губляться, просто листів буде N.
+        const NEW_SERVER = '3.2.0';
+        let serverState = '';      // 'new' — нові дії відповіли; 'old' — сервер їх не знає
+        function verLt(a, b) {
+            const x = String(a).split('.').map(n => parseInt(n, 10) || 0), y = String(b).split('.').map(n => parseInt(n, 10) || 0);
+            for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) < (y[i] || 0);
+            return false;
+        }
+        function serverIsOld() {
+            if (serverState) return serverState === 'old';
+            const info = QC.catalog.info ? QC.catalog.info() : {};
+            const v = String((info && info.serverVersion) || '').replace(/^v/i, '');
+            return /^\d+\.\d+/.test(v) && verLt(v, NEW_SERVER);
+        }
+        function noteServer(err) { if (err && err.code === 'UNKNOWN_TYPE') { serverState = 'old'; return true; } return false; }
+        const OLD_SERVER_TEXT = 'сервер ще не оновлено до ' + NEW_SERVER;
+
         function esc(v) { return String(v === null || v === undefined ? '' : v).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch])); }
         function uid() { return (QC.uid ? QC.uid() : Date.now().toString(36) + Math.random().toString(36).slice(2)); }
         function pad2(n) { return (n < 10 ? '0' : '') + n; }
@@ -1471,6 +1489,7 @@ label.shot.add{cursor:pointer}
             const id = S.invoice.id;
             S.matching = 'running'; renderInvoice();
             QC.request('matchInvoiceLines', { invoiceId: id }, 60000).then(r => {
+                serverState = 'new';
                 if (S.invoice.id !== id) return;
                 applyMatches(r.matches || []);
                 S.matching = 'done';
@@ -1479,8 +1498,8 @@ label.shot.add{cursor:pointer}
                 S.positions.forEach(p => scheduleCheck(p));
             }).catch(err => {
                 if (S.invoice.id !== id) return;
-                S.matching = 'failed'; S.matchError = (err && err.message) || 'збій';
-                renderInvoice();
+                S.matching = 'failed'; S.matchError = noteServer(err) ? OLD_SERVER_TEXT : ((err && err.message) || 'збій');
+                renderInvoice(); S.positions.forEach(fillAi);
             });
         }
         function applyMatches(matches) {
@@ -1549,7 +1568,7 @@ label.shot.add{cursor:pointer}
             checkTimers[p.key] = setTimeout(() => runCheck(p), 600);
         }
         function runCheck(p) {
-            if (!checkReady(p)) return Promise.resolve();
+            if (!checkReady(p) || serverState === 'old') return Promise.resolve();
             const sig = checkSig(p);
             if (p.check.state === 'done' && p.check.sig === sig) return Promise.resolve();
             if (p.check.state === 'running') return p.check.promise;
@@ -1561,12 +1580,13 @@ label.shot.add{cursor:pointer}
                 invoiceId: S.invoice.id || '', lineIndex: p.lineIndex, position: idx, product: p.product,
                 prodDate: p.prodDate, expDate: p.expDate, docsAbsent: docsAbsent(p), marking: refs(marking), docs: refs(docs)
             }, 90000).then(r => {
+                serverState = 'new';
                 marking.forEach((ph, i) => { if (!ph.link && r.marking && r.marking[i]) ph.link = r.marking[i]; });
                 docs.forEach((ph, i) => { if (!ph.link && r.docs && r.docs[i]) ph.link = r.docs[i]; });
                 p.check = Object.assign(emptyCheck(), { state: 'done', sig: sig, status: r.check.status, text: r.check.text, mismatches: r.check.mismatches || [], extraction: r.extraction });
                 applyCheck(p, r.suggest || {});
             }).catch(err => {
-                p.check = Object.assign(emptyCheck(), { state: 'failed', sig: sig, error: (err && err.message) || 'збій' });
+                p.check = noteServer(err) ? emptyCheck() : Object.assign(emptyCheck(), { state: 'failed', sig: sig, error: (err && err.message) || 'збій' });
             }).then(() => {
                 if (!S.positions.includes(p)) return;
                 fillCard(p); renderGate(); saveState();
@@ -1776,7 +1796,8 @@ label.shot.add{cursor:pointer}
             if (!box) return;
             const c = p.check;
             let cls = '', html = '';
-            if (c.state === 'running') { cls = 'busy'; html = 'ШІ перевіряє маркування і документ якості…'; }
+            if (serverState === 'old' && c.state !== 'done') { cls = 'warn'; html = '⚠️ ' + esc(OLD_SERVER_TEXT) + ': ШІ звірить документи вже після запису (черга сервера). «Маркування» і «Документи» позначте самі.'; }
+            else if (c.state === 'running') { cls = 'busy'; html = 'ШІ перевіряє маркування і документ якості…'; }
             else if (c.state === 'done') {
                 cls = c.status === 'ok' ? 'ok' : (c.status === 'warn' ? 'warn' : 'bad');
                 html = esc(c.text) + (p.mBatch ? '<br><span class="muted">Партія виробника: <b>' + esc(p.mBatch) + '</b></span>' : '');
@@ -1949,7 +1970,7 @@ label.shot.add{cursor:pointer}
             });
         }
         function showWait(text) { $('waitText').textContent = text; openModal('waitModal'); }
-        let pendingData = null;
+        let pendingData = null, pendingLegacy = null;
 
         async function initiateSend() {
             if (!QC.auth.require()) return;
@@ -2009,8 +2030,14 @@ label.shot.add{cursor:pointer}
                     edits: positionEdits(p)
                 }))
             };
-            const size = QC.checkSize(pendingData);
-            if (!size.ok) { showToast('Забагато даних (~' + size.mb + ' МБ). Видаліть частину фото звіту.', true); pendingData = null; return; }
+            // Запобіжник: якщо цей запис усе ж потрапить на старий сервер, він покладе зведення в рядок і повний текст у лист
+            pendingData.product = list.length + ' ' + plural(list.length, 'позиція', 'позиції', 'позицій') + ': ' + pendingData.positions.map(p => p.product).join('; ');
+            pendingData.checkTransport = S.transport.check;
+            pendingData.report = acceptanceReport(pendingData);
+            pendingLegacy = serverIsOld() ? legacyRecords(pendingData) : null;
+            const sizes = (pendingLegacy || [pendingData]).map(r => QC.checkSize(r));
+            const tooBig = sizes.find(x => !x.ok);
+            if (tooBig) { showToast('Забагато даних (~' + tooBig.mb + ' МБ). Видаліть частину фото звіту.', true); pendingData = null; pendingLegacy = null; return; }
             $('reportPreview').innerHTML = reviewHtml(pendingData);
             $('sendStatus').innerText = '';
             $('sendActions').style.display = 'flex';
@@ -2035,13 +2062,15 @@ label.shot.add{cursor:pointer}
             });
             if (d.headerEdits.length) h += '<div class="edit">✏️ Шапка: ' + esc(d.headerEdits.map(e => e.field + ': «' + e.ai + '» → «' + e.now + '»').join('; ')) + '</div>';
             if (d.excludedLines.length) h += '<div class="muted">Не входить у приймання: ' + esc(d.excludedLines.map(x => 'рядок ' + x.lineIndex + (x.reason ? ' (' + x.reason + ')' : '')).join(', ')) + '</div>';
-            h += '<div class="muted">Піде один лист про приймання з усіма позиціями і фото.</div></div>';
+            h += pendingLegacy
+                ? '<div class="warn">⚠️ ' + esc(OLD_SERVER_TEXT) + ': піде ' + pendingLegacy.length + ' ' + plural(pendingLegacy.length, 'окремий запис', 'окремі записи', 'окремих записів') + ' і стільки ж листів, як раніше. Після оновлення бекенду — один лист на приймання.</div></div>'
+                : '<div class="muted">Піде один лист про приймання з усіма позиціями і фото.</div></div>';
             return h;
         }
 
         function executeSend() {
-            const sent = pendingData;
-            return QC.submit(pendingData, {
+            const sent = pendingData, legacy = pendingLegacy;
+            return QC.submit(legacy ? legacy[0] : pendingData, {
                 status: 'sendStatus', actions: 'sendActions', spinner: 'sendSpinner', button: 'confirmSendBtn',
                 onDone: (how) => {
                     bumpToday(how);
@@ -2051,6 +2080,66 @@ label.shot.add{cursor:pointer}
                     }
                     closeModal('sendModal'); performReset(true);
                 }
+            }).then(r => {
+                // Старий сервер: решта позицій — у чергу пристрою і одразу в дорогу
+                if (!legacy || legacy.length < 2 || (r !== 'sent' && r !== 'queued')) return r;
+                return Promise.all(legacy.slice(1).map(rec => {
+                    QC.stamp(rec);
+                    return QC.outbox.put({ recordId: rec.recordId, payload: rec, attempts: 0, createdAt: Date.now(), url: QC.cfg.url });
+                })).then(() => QC.flush()).catch(() => showToast('❌ Не всі позиції збережено! Не закривайте сторінку і покажіть адміністратору.', true)).then(() => r);
+            });
+        }
+
+        // ---------- текст звіту і записи для старого сервера (< 3.2.0) ----------
+        function editsText(list) { return (list || []).map(e => e.field + ': ШІ «' + e.ai + '» → «' + e.now + '»').join('; '); }
+        function positionReport(d, p, n) {
+            return n + '. ' + p.product + '\n' +
+                '   ' + CAT_NAME(p.category) + ' · Партія: ' + (p.batch || '—') + ' · Кількість: ' + (p.quantity || '—') + '\n' +
+                '   Вироблено: ' + (editValue('prodDate', p.prodDate) || '—') + ' · Придатний до: ' + (editValue('expDate', p.expDate) || '—') + (p.mBatch ? ' · Партія виробника: ' + p.mBatch : '') + '\n' +
+                '   Пакування: ' + (p.checkPackage || '—') + ' · Маркування: ' + (p.checkMarking || '—') + ' · Документи: ' + (p.checkDocs || '—') + ' · Органолептика: ' + (p.checkOrganoleptic || '—') + '\n' +
+                (p.edits.length ? '   Правки контролера: ' + editsText(p.edits) + '\n' : '') +
+                (p.comment ? '   Коментар: ' + p.comment + '\n' : '');
+        }
+        function reportHead(d) {
+            const inv = S.invoice.info;
+            return '📦 ЗВІТ QC: Вхідний контроль (приймання)\n===========================\n' +
+                '👤 Контролер: ' + ((QC.auth.session && QC.auth.session() || {}).journalName || '') + '\n' +
+                '📅 Дата: ' + d.time + '\n🚛 Постачальник: ' + d.supplier + '\n📄 № Документа: ' + d.docNum + (inv && inv['дата'] ? ' від ' + inv['дата'] : '') + '\n' +
+                '🚚 Транспорт: ' + d.transport.check + '\n' +
+                (d.headerEdits.length ? '✏️ Правки шапки: ' + editsText(d.headerEdits) + '\n' : '');
+        }
+        function acceptanceReport(d) {
+            let t = reportHead(d) + '\nПозицій: ' + d.positions.length + '\n\n';
+            d.positions.forEach((p, i) => { t += positionReport(d, p, i + 1) + '\n'; });
+            if (d.excludedLines.length) t += 'Не включено: ' + d.excludedLines.map(x => 'рядок ' + x.lineIndex + ' ' + (x.name || '') + (x.reason ? ' — ' + x.reason : '')).join('; ') + '\n';
+            if (d.comment) t += '💬 Коментар: ' + d.comment + '\n';
+            return t + '===========================';
+        }
+        function legacyPhotos(list) {
+            return (list || []).map(x => x.data ? { name: x.name, type: x.type, data: x.data } : (x.link ? { link: x.link } : null)).filter(Boolean);
+        }
+        function legacyRecords(d) {
+            const src = active(), total = d.positions.length;
+            return d.positions.map((p, i) => {
+                const s = src[i];
+                const edits = editsText(p.edits.concat(d.headerEdits));
+                return {
+                    type: 'incoming', recordId: d.recordId + '-' + (i + 1),
+                    time: d.time, supplier: d.supplier, docNum: d.docNum,
+                    category: p.category, product: p.product, batch: p.batch, quantity: p.quantity, prodDate: p.prodDate, expDate: p.expDate,
+                    checkTransport: d.transport.check, checkPackage: p.checkPackage, checkMarking: p.checkMarking,
+                    checkDocs: p.checkDocs, checkOrganoleptic: p.checkOrganoleptic,
+                    comment: [p.comment, edits ? 'правки: ' + edits : '', d.comment ? 'загальний: ' + d.comment : '', 'приймання ' + d.recordId + ', позиція ' + (i + 1) + ' з ' + total].filter(Boolean).join(' · '),
+                    report: reportHead(d) + '\nПозиція ' + (i + 1) + ' з ' + total + '\n' + positionReport(d, p, i + 1) + (d.comment ? '💬 Коментар: ' + d.comment + '\n' : '') + '===========================',
+                    files: i === 0 ? d.files : [],
+                    invoiceId: d.invoiceId, invoicePhotoLink: d.invoicePhotoLink, invoicePhoto: d.invoicePhoto,
+                    invoiceCheck: null,
+                    cpPhotos: {
+                        docs: p.docsAbsent ? [] : legacyPhotos(s.docs), marking: legacyPhotos(s.marking),
+                        transport: i === 0 ? legacyPhotos(S.transport.photos) : [],
+                        package: legacyPhotos(s.cp.package), organoleptic: legacyPhotos(s.cp.organoleptic)
+                    }
+                };
             });
         }
         $('confirmSendBtn').onclick = executeSend;
