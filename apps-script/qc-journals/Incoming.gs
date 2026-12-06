@@ -67,7 +67,7 @@ function handleMatchInvoiceLines_(data) {
   const inv = loadInvoice_(data.invoiceId);
   if (!inv) throw fail_('NO_INVOICE', 'Накладну не знайдено: ' + (data.invoiceId || '(порожньо)'));
   const res = matchLinesToCatalog_(inv['рядки']);
-  return { result: 'success', invoiceId: inv.id, matches: res.matches, model: res.model };
+  return { result: 'success', version: CODE_VERSION, invoiceId: inv.id, matches: res.matches, model: res.model };
 }
 
 /** Наступний внутрішній номер партії сировини: найбільший серед останніх записів + 1. */
@@ -118,9 +118,10 @@ function handleCheckPosition_(data, session) {
   const docs = docsAbsent ? [] : savePhotoList_(data.docs, 'Incoming_Docs', name);
   if (!marking.length) throw fail_('BAD_REQUEST', 'Немає фото маркування');
 
-  const docBlobs = docs.slice(0, 3).map(driveBlob_).filter(Boolean);
+  // Спільний документ на кілька товарів буває довшим — до 6 сторінок
+  const docBlobs = docs.slice(0, 6).map(driveBlob_).filter(Boolean);
   const markBlobs = marking.slice(0, 3).map(driveBlob_).filter(Boolean);
-  const parts = [{ text: promptPositionDocs_({ docPages: docBlobs.length, markingPhotos: markBlobs.length, product: name, invoiceLine: lineForAi_(line) }) }]
+  const parts = [{ text: promptPositionDocs_({ docPages: docBlobs.length, markingPhotos: markBlobs.length, product: name, invoiceLine: lineForAi_(line), commonDoc: !!data.commonDoc }) }]
     .concat(docBlobs.map(aiImagePartFromBlob_)).concat(markBlobs.map(aiImagePartFromBlob_));
   const ai = aiAsk_(parts, { json: true });
   const ctx = { line: line, product: name, entered: { prodDate: data.prodDate, expDate: data.expDate },
@@ -129,7 +130,7 @@ function handleCheckPosition_(data, session) {
   logEvent_('info', 'position.check', { actor: session.name, device: data.deviceId, section: 'incoming',
     details: (data.invoiceId || '-') + ' рядок ' + (lineIndex || '-') + ': ' + docsCheckText_(r, docsAbsent) + ' · ' + ai.model });
   return {
-    result: 'success', marking: marking, docs: docs, extraction: ai.data, model: ai.model,
+    result: 'success', version: CODE_VERSION, marking: marking, docs: docs, extraction: ai.data, model: ai.model,
     check: { status: r.status, text: docsCheckText_(r, docsAbsent), mismatches: r.mismatches },
     suggest: { batch: r.batch || '', prodDate: r.prodIso || '', expDate: r.expIso || '', expComputed: !!r.expComputed, expNote: r.expNote || '' }
   };
@@ -146,23 +147,27 @@ function normalizeIncoming_(d) {
   };
   if (Array.isArray(d.positions)) {
     const tr = d.transport || {};
+    // Один документ якості на всі позиції (3.3.0): приходить раз, зберігається раз
+    const commonDocs = arr_(d.commonDocs);
     const positions = d.positions.filter(function (p) { return p && !p.excluded; }).map(function (p, i) {
       const cp = p.cpPhotos || {};
       const docs = arr_(p.docs);
+      const docsCommon = !!p.docsCommon && !docs.length && commonDocs.length > 0;
       return {
         n: i + 1, lineIndex: parseInt(p.lineIndex, 10) || 0,
         product: str2_(p.product), category: str2_(p.category), batch: str2_(p.batch), quantity: str2_(p.quantity),
         prodDate: str2_(p.prodDate), expDate: str2_(p.expDate),
         checkPackage: str2_(p.checkPackage), checkMarking: str2_(p.checkMarking), checkDocs: str2_(p.checkDocs), checkOrganoleptic: str2_(p.checkOrganoleptic),
-        comment: str2_(p.comment), docsAbsent: !!p.docsAbsent || (str2_(p.checkDocs).indexOf('❌') !== -1 && !docs.length),
-        marking: arr_(p.marking), docs: docs, cp: { package: arr_(cp.package), organoleptic: arr_(cp.organoleptic) },
+        comment: str2_(p.comment), docsAbsent: !!p.docsAbsent || (str2_(p.checkDocs).indexOf('❌') !== -1 && !docs.length && !docsCommon),
+        marking: arr_(p.marking), docs: docs, docsCommon: docsCommon, cp: { package: arr_(cp.package), organoleptic: arr_(cp.organoleptic) },
         extraction: p.extraction && typeof p.extraction === 'object' ? p.extraction : null, edits: arr_(p.edits)
       };
     });
     return Object.assign(common, {
       legacy: false, rowIds: positions.map(function (p, i) { return id + '/' + (i + 1); }),
       transport: { check: str2_(tr.check || d.checkTransport), photos: arr_(tr.photos) },
-      positions: positions, comment: str2_(d.comment), headerEdits: arr_(d.headerEdits), excluded: arr_(d.excludedLines)
+      positions: positions, comment: str2_(d.comment), headerEdits: arr_(d.headerEdits), excluded: arr_(d.excludedLines),
+      commonDocs: positions.some(function (p) { return p.docsCommon && !p.docsAbsent; }) ? commonDocs : []
     });
   }
   const cp = d.cpPhotos || {};
@@ -264,13 +269,14 @@ function writeIncoming_(data, session) {
     const invoiceLink = acc.invoicePhotoLink || (acc.invoicePhoto ? savePhotoList_([acc.invoicePhoto], 'Incoming_Invoice', objectName)[0] || '' : '');
     const gallery = saveBlobs_(createBlobs_(acc.files, fileBaseName_(config.filePrefix, objectName)), config.folder);
     const transportLinks = savePhotoList_(acc.transport.photos, 'Incoming_CP_transport', objectName);
+    const commonDocLinks = acc.commonDocs && acc.commonDocs.length ? savePhotoList_(acc.commonDocs, 'Incoming_Docs', objectName) : [];
     const headerEdits = formatEdits_(acc.headerEdits, 'Шапка · ');
     const aiOn = aiEnabled_();
     const width = Math.max(colRecordId, colEmpId, Math.max.apply(null, config.extra.map(function (n) { return cols[n]; })));
 
     rows = acc.positions.map(function (p, i) {
       const line = inv && p.lineIndex ? (inv['рядки'][p.lineIndex - 1] || null) : null;
-      const docs = savePhotoList_(p.docs, 'Incoming_Docs', p.product);
+      const docs = p.docsCommon ? (p.docsAbsent ? [] : commonDocLinks) : savePhotoList_(p.docs, 'Incoming_Docs', p.product);
       const marking = savePhotoList_(p.marking, 'Incoming_Marking', p.product);
       const cpPackage = savePhotoList_(p.cp.package, 'Incoming_CP_package', p.product);
       const cpOrgano = savePhotoList_(p.cp.organoleptic, 'Incoming_CP_organoleptic', p.product);
@@ -378,10 +384,17 @@ function acceptanceAttention_(v) {
   });
 }
 
+/** Кілька позицій із тими самими фото документа якості — документ один на всі. */
+function acceptanceCommonDoc_(v) {
+  const first = v.positions[0] && v.positions[0].docsLinks.join(' ');
+  return v.positions.length > 1 && !!first && v.positions.every(function (p) { return p.docsLinks.join(' ') === first; });
+}
+
 function sendAcceptanceMail_(v) {
   const inv = v.invoice;
   const docDate = inv && inv['дата'] ? ' від ' + inv['дата'] : '';
   const attention = acceptanceAttention_(v);
+  const commonDoc = acceptanceCommonDoc_(v);
   const subject = (attention ? '⚠️ УВАГА! ' : '') + 'QC Приймання: ' + (v.supplier || '—') + ', № ' + (v.docNum || '—') + docDate +
     ' · ' + v.positions.length + ' ' + (v.positions.length === 1 ? 'позиція' : (v.positions.length < 5 ? 'позиції' : 'позицій'));
 
@@ -391,6 +404,7 @@ function sendAcceptanceMail_(v) {
   text += 'Постачальник: ' + (v.supplier || '—') + (inv && inv['постачальник'] ? ' (у накладній: ' + inv['постачальник'] + (inv['єдрпоу_постачальника'] ? ', ЄДРПОУ ' + inv['єдрпоу_постачальника'] : '') + ')' : '') + '\n';
   text += 'Документ: № ' + (v.docNum || '—') + docDate + (inv && inv['тип_документа'] ? ' (' + inv['тип_документа'] + ')' : '') + '\n';
   text += 'Транспорт: ' + (v.transport || '—') + '\n';
+  if (commonDoc) text += 'Документ якості: один на всі позиції\n';
   text += 'Позицій: ' + v.positions.length + '\n\n';
   v.positions.forEach(function (p) {
     text += p.n + '. ' + (p.product || '—') + '\n';
@@ -438,7 +452,7 @@ function sendAcceptanceMail_(v) {
   [['Дата приймання', v.time], ['Контролер', v.controller],
    ['Постачальник', (v.supplier || '—') + (inv && inv['постачальник'] ? ' (у накладній: ' + inv['постачальник'] + ')' : '')],
    ['Документ', '№ ' + (v.docNum || '—') + docDate + (inv && inv['тип_документа'] ? ' · ' + inv['тип_документа'] : '')],
-   ['ЄДРПОУ постачальника', inv && inv['єдрпоу_постачальника']], ['Транспорт', v.transport], ['Позицій', String(v.positions.length)]]
+   ['ЄДРПОУ постачальника', inv && inv['єдрпоу_постачальника']], ['Транспорт', v.transport]].concat(commonDoc ? [['Документ якості', 'один на всі позиції']] : []).concat([['Позицій', String(v.positions.length)]])
     .forEach(function (r) { html += '<tr><td style="color:#64748b;padding-right:12px">' + esc_(r[0]) + '</td><td style="' + mark(r[1] || '').slice(1) + '"><b>' + esc_(r[1] || '—') + '</b></td></tr>'; });
   html += '</table><table style="border-collapse:collapse;font-size:13px"><tr>' +
     ['№', 'Товар', 'Партія', 'Кількість', 'Вироблено / придатний до', 'Партія виробника', 'Контрольні точки', 'Звірка документів ШІ', 'Перевірка з накладною', 'Правки контролера', 'Коментар'].map(th).join('') + '</tr>';

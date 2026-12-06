@@ -35,7 +35,7 @@ function handleRecognizeInvoice_(data, session) {
   // Пропозиції для автозаповнення: наступний внутрішній номер партії сировини і сьогоднішня
   // дата (для тари партією зазвичай пишуть дату приймання)
   const suggest = { rawBatchNext: suggestRawBatch_(), today: Utilities.formatDate(new Date(), TIMEZONE, 'dd.MM.yyyy') };
-  return { result: 'success', invoiceId: id, invoice: invoicePublic_(inv), photoLink: link, model: inv.model, suggest: suggest };
+  return { result: 'success', version: CODE_VERSION, invoiceId: id, invoice: invoicePublic_(inv), photoLink: link, model: inv.model, suggest: suggest };
 }
 
 function requireIncoming_() {

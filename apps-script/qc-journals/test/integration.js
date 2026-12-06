@@ -830,5 +830,53 @@ group('N. Черга: довершує звірку і шле той самий 
   ok('N8 версія в журналі подій записується як текст (з апострофом), не як дата', String(ev[ev.length - 1][7]).indexOf("'3.") === 0, ev[ev.length - 1][7]);
 }
 
+// =====================================================================
+group('O. Один документ якості на всі позиції (3.3.0)');
+{
+  const env = envAll({ props: GEM, ai: responder(DOCS_OK) });
+  const token = login(env, '7777').token;
+  const inc = env.SpreadsheetApp.openById(DATA_ID).getSheetByName('Вхідний контроль');
+  const r1 = env.__post({ action: 'recognizeInvoice', token, deviceId: 'tab-1', photo: { data: PNG } });
+  ok('O1 відповіді нових дій несуть версію сервера', r1.version === '3.3.0' && env.__post({ action: 'matchInvoiceLines', token, deviceId: 'tab-1', invoiceId: r1.invoiceId }).version === '3.3.0');
+  const cp = env.__post({ action: 'checkPosition', token, deviceId: 'tab-1', invoiceId: r1.invoiceId, lineIndex: 2, product: 'ADD-D-001 Антиоксидант', commonDoc: true,
+    marking: [{ data: PNG }], docs: [{ data: PNG }, { data: PNG }, { data: PNG }, { data: PNG }, { data: PNG }] });
+  const pr = promptOf(env.__state.fetchCalls[env.__state.fetchCalls.length - 1].params);
+  const imgs = env.__state.fetchCalls[env.__state.fetchCalls.length - 1].body.contents[0].parts.length - 1;
+  ok('O1 спільний документ: ШІ знає, що в ньому кілька товарів, і бачить усі 5 сторінок', /ОДИН НА ВСЮ ПОСТАВКУ/.test(pr) && /рядка чи розділу про наш товар/.test(pr) && imgs === 6 && cp.version === '3.3.0', imgs);
+
+  const docsBefore = env.__state.files.filter(f => /Incoming_Docs/.test(f.name)).length;
+  const sent0 = env.__state.sent.length;
+  const pos = (n, product, extra) => Object.assign({ lineIndex: n, product, category: 'raw', batch: String(6340 + n), quantity: '25 кг', prodDate: '2026-08-18', expDate: '2028-08-17',
+    checkPackage: '✅ Ціле', checkMarking: '✅ Відповідає', checkDocs: '✅ Наявні/ОК', checkOrganoleptic: '✅ Відповідає', marking: [{ data: PNG }], docs: [], docsCommon: true, extraction: cp.extraction }, extra || {});
+  const w = env.__post({ type: 'incoming', token, deviceId: 'tab-1', recordId: 'acc-o', acceptanceId: 'acc-o', time: stamp(0, 11, 0).slice(0, 16).replace(' ', ', '),
+    supplier: 'Азеліс Україна', docNum: 'РН-0001463', invoiceId: r1.invoiceId, invoicePhotoLink: r1.photoLink, transport: { check: '✅ Відповідає' }, files: [],
+    commonDocs: [{ data: PNG }, { data: PNG }], positions: [pos(1, 'ADD-D-002 Консервант'), pos(2, 'ADD-D-001 Антиоксидант')] });
+  const H1 = inc.rows[0], idx = n => H1.indexOf(n), rows = inc.rows.slice(-2);
+  const docsAfter = env.__state.files.filter(f => /Incoming_Docs/.test(f.name)).length;
+  ok('O2 спільний документ збережено ОДИН раз (2 сторінки), а не на кожну позицію', w.result === 'success' && w.rows === 2 && docsAfter - docsBefore === 2, (docsAfter - docsBefore) + ' файлів');
+  ok('O2 обидва рядки мають ті самі посилання на документ і «✅ Наявні/ОК»', rows[0][idx('Фото документа якості')] && rows[0][idx('Фото документа якості')] === rows[1][idx('Фото документа якості')] && rows.every(r => r[14] === '✅ Наявні/ОК'));
+  const mail = env.__state.sent[env.__state.sent.length - 1];
+  const docAtt = mail.attachments.map(bname).filter(n => /Incoming_Docs/.test(n)).length;
+  ok('O2 один лист: «Документ якості: один на всі позиції», сторінки документа у вкладеннях один раз', env.__state.sent.length === sent0 + 1 && /Документ якості: один на всі позиції/.test(mail.body) && /один на всі позиції/.test(mail.htmlBody) && docAtt === 2, docAtt);
+
+  // документа немає на все приймання
+  const w2 = env.__post({ type: 'incoming', token, deviceId: 'tab-1', recordId: 'acc-o2', acceptanceId: 'acc-o2', time: stamp(0, 11, 30).slice(0, 16).replace(' ', ', '),
+    supplier: 'Азеліс Україна', docNum: 'РН-0001464', transport: { check: '✅ Відповідає' }, files: [], commonDocs: [],
+    positions: [pos(1, 'ADD-D-002 Консервант', { checkDocs: '❌ Відсутні/Не коректні', docsAbsent: true, extraction: null }), pos(2, 'ADD-D-001 Антиоксидант', { checkDocs: '❌ Відсутні/Не коректні', docsAbsent: true, extraction: null })] });
+  const rows2 = inc.rows.slice(-2);
+  ok('O3 «❌ Відсутні» на все приймання: фото документа немає, «Документи» ❌, маркування звірить черга', w2.result === 'success' && rows2.every(r => !r[idx('Фото документа якості')] && r[14] === '❌ Відсутні/Не коректні' && r[idx('Звірка документів ШІ')] === '⏳ в черзі'), rows2.map(r => r[idx('Звірка документів ШІ')]).join(' | '));
+
+  // черга: ті самі фото документа в кількох рядках приймання → ШІ знає, що документ спільний
+  const w3 = env.__post({ type: 'incoming', token, deviceId: 'tab-1', recordId: 'acc-o3', acceptanceId: 'acc-o3', time: stamp(0, 12, 0).slice(0, 16).replace(' ', ', '),
+    supplier: 'Азеліс Україна', docNum: 'РН-0001465', invoiceId: r1.invoiceId, transport: { check: '✅ Відповідає' }, files: [], commonDocs: [{ data: PNG }],
+    positions: [pos(1, 'ADD-D-002 Консервант', { extraction: null }), pos(2, 'ADD-D-001 Антиоксидант', { extraction: null })] });
+  const f0 = env.__state.fetchCalls.length;
+  env.processIncomingQueue();
+  const qp = env.__state.fetchCalls.slice(f0).map(c => promptOf(c.params)).filter(t => /ДОКУМЕНТ ЯКОСТІ/.test(t));
+  const common = qp.filter(t => /ОДИН НА ВСЮ ПОСТАВКУ/.test(t)).length;
+  ok('O4 черга: дві позиції зі спільним документом — ШІ знає, що він на всю поставку; позиції без документа — ні', w3.mail === 'deferred' && qp.length === 4 && common === 2, qp.length + ' / ' + common);
+  ok('O4 рядки без документа після черги — «❌ документ якості відсутній»', rows2.every(r => /документ якості відсутній/.test(r[idx('Звірка документів ШІ')])), rows2.map(r => r[idx('Звірка документів ШІ')]).join(' | '));
+}
+
 console.log(`\n${fail ? '✗' : '✓'} пройдено ${pass}, провалено ${fail}`);
 process.exit(fail ? 1 : 0);

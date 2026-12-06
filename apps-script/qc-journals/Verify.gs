@@ -191,10 +191,15 @@ function processIncomingRow_(t, i, needs) {
       if (!lineIndex) { const m = matchInvoiceLine_(inv, String(rec.product || ''), String(rec.quantity || '')); lineIndex = m.index; }
       line = lineIndex ? inv['рядки'][lineIndex - 1] : null;
     }
-    const docBlobs = docLinks.slice(0, 3).map(driveBlob_).filter(Boolean);
+    const docBlobs = docLinks.slice(0, 6).map(driveBlob_).filter(Boolean);
     const markBlobs = markLinks.slice(0, 3).map(driveBlob_).filter(Boolean);
     const product = String(rec.product || '');
-    const parts = [{ text: promptPositionDocs_({ docPages: docBlobs.length, markingPhotos: markBlobs.length, product: product, invoiceLine: lineForAi_(line) }) }]
+    // ті самі фото документа в іншому рядку цього приймання → документ спільний на кілька товарів
+    const accId = c.acceptId >= 0 ? String(row[c.acceptId] || '').trim() : '';
+    const commonDoc = !!accId && docLinks.length > 0 && t.values.some(function (r, j) {
+      return j !== i && String(r[c.acceptId] || '').trim() === accId && String(r[c.docsPhoto] || '') === String(row[c.docsPhoto] || '');
+    });
+    const parts = [{ text: promptPositionDocs_({ docPages: docBlobs.length, markingPhotos: markBlobs.length, product: product, invoiceLine: lineForAi_(line), commonDoc: commonDoc }) }]
       .concat(docBlobs.map(aiImagePartFromBlob_)).concat(markBlobs.map(aiImagePartFromBlob_));
     const ai = aiAsk_(parts, { json: true });
     const r = evaluateDocsCheck_(ai.data, { line: line, product: product, docPages: docBlobs.length, markingPhotos: markBlobs.length, docsAbsent: docsAbsent,
