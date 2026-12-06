@@ -16,7 +16,7 @@
 //  моделі на неї відповідають 400 (лист Google AI Studio від 07.10.2026).
 //  Замість thinking_budget — thinkingLevel.
 // =========================================================================
-const FILE_VERSION_AI = '3.4.1';   // версія цього файлу; /exec і selfTest() звіряють усі файли з CODE_VERSION
+const FILE_VERSION_AI = '3.4.2';   // версія цього файлу; /exec і selfTest() звіряють усі файли з CODE_VERSION
 
 const AI_ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta/models/';
 const AI_MODEL_PREFS = [

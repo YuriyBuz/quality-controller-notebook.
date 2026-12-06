@@ -478,6 +478,18 @@ group('K. Чек-лист: фото журналу ВК-1 і зони санст
                zones: [{ code: '201.1', name: 'ВК-11', score: 3, comment: '', photo: { data: PNG } }, { code: '201.3', name: 'Наважка', score: 1, comment: 'бруд', photo: { data: PNG } }] });
   mail = env.__state.sent[env.__state.sent.length - 1];
   ok('K5 загальні фото звіту + знімки зон — усі 4 у листі, порядок: спочатку загальні', mail && mail.attachments && mail.attachments.length === 4 && /^Checklist_20/.test(bname(mail.attachments[0])) && /^Checklist_Zone_/.test(bname(mail.attachments[3])));
+  // 3.4.2: до 3 фото на зону; photo (перше, для старого сервера) не дублюється; понад 3 — відкидається
+  const P = { data: PNG };
+  const files0 = env.__state.files.length;
+  env.__post({ type: 'checklist', token, deviceId: 'tab-1', recordId: 'rid-j5', stage: 'Кінець зміни', done: 4, total: 4, report: 'v', files: [],
+               zones: [{ code: '101.3', name: 'Розлив', score: 3, comment: '', photos: [P, P, P, P], photo: P },
+                       { code: '201.4', name: 'Підготовка', score: 2, comment: 'бруд', photos: [P], photo: P }] });
+  row = sheet.rows[sheet.getLastRow() - 1];
+  mail = env.__state.sent[env.__state.sent.length - 1];
+  const zp = row[idx('Санстан: фото')];
+  ok('K6 до 3 фото на зону: «101.3: url, url, url; 201.4: url»; четверте відкинуто, перше не продубльовано', /^101\.3: https:\S+, https:\S+, https:\S+; 201\.4: https:\S+$/.test(zp)
+     && env.__state.files.length === files0 + 4 && mail.attachments.length === 4, zp);
+  ok('K6 стара сторінка (лише photo) — як раніше, з кодом зони', /^101\.3: https:\S+; 201\.4: https:\S+$/.test(sheet.rows.find(r => r.indexOf('rid-j2') !== -1)[idx('Санстан: фото')]));
 }
 
 // =====================================================================

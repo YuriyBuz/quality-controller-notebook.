@@ -9,7 +9,8 @@
 //  і import_data.html читають їх за номером. Нові колонки (recordId,
 //  emp_id) дописуються В КІНЕЦЬ і створюються самі при першому запису.
 // =========================================================================
-const FILE_VERSION_CODE = '3.4.1';   // версія цього файлу; /exec і selfTest() звіряють усі файли з CODE_VERSION
+const FILE_VERSION_CODE = '3.4.2';   // версія цього файлу; /exec і selfTest() звіряють усі файли з CODE_VERSION
+const ZONE_MAX_PHOTOS = 3;        // чек-лист: фото на одну зону санстану
 
 // -------------------------------------------------------------------------
 //  ТОЧКИ ВХОДУ
@@ -182,7 +183,7 @@ function journals_() {
       //   «Фото журналу ВК-1»  — посилання на знімок журналу («Початок»)
       //   «Санстан: зони»      — коди двох зон дня, «101.3; 201.4» («Кінець»)
       //   «Санстан: оцінки»    — «3; 2» у тому ж порядку
-      //   «Санстан: фото»      — посилання на знімки зон через «; »
+      //   «Санстан: фото»      — знімки зон, до 3 на зону (3.4.2): «101.3: url1, url2; 201.4: url3»
       //   «Температура котлів» — «ВК-11: 22; ВК-3: 26!; ВК-4: -» («!» — вище норми, «-» — порожній)
       //   «Фото вагів»         — посилання на знімки вагів №1–5 з гирькою через «; » («Початок»)
       // Знімки лягають у ту саму теку Drive, що й блок «Фото»; колонка «Фото» — за ним.
@@ -193,7 +194,13 @@ function journals_() {
         const scales = Array.isArray(d.scalePhotos) ? d.scalePhotos : [];
         const journal = d.journalPhoto && d.journalPhoto.data ? ctx.savePhotos([d.journalPhoto], 'VK1') : '';
         const zonePhotos = zones.map(function (z) {
-          return z && z.photo && z.photo.data ? ctx.savePhotos([z.photo], 'Zone_' + String(z.code || '').replace(/[^0-9.]/g, '')) : '';
+          if (!z) return '';
+          // з 3.4.2 сторінка шле photos[] (до 3); стара — одне photo
+          const list = (Array.isArray(z.photos) && z.photos.length ? z.photos : [z.photo])
+            .filter(function (p) { return p && p.data; }).slice(0, ZONE_MAX_PHOTOS);
+          if (!list.length) return '';
+          const code = String(z.code || '').replace(/[^0-9.]/g, '');
+          return (code ? code + ': ' : '') + ctx.savePhotos(list, 'Zone_' + code).replace(/; /g, ', ');
         }).filter(function (link) { return link; });
         return [
           journal,

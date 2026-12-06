@@ -339,10 +339,14 @@
             return picks;
         }
         function todayZones() { return zonesForDate(todayKey()); }
+        const ZONE_MAX_PHOTOS = 3;           // до 3 фото на зону санстану
         function zoneData(code) {
             if (capture.zones.date !== todayKey()) capture.zones = { date: todayKey(), byCode: {} };
-            if (!capture.zones.byCode[code]) capture.zones.byCode[code] = { photo: null, score: 0, comment: '' };
-            return capture.zones.byCode[code];
+            if (!capture.zones.byCode[code]) capture.zones.byCode[code] = { photos: [], score: 0, comment: '' };
+            const d = capture.zones.byCode[code];
+            // збережене старою версією сторінки: одне фото в d.photo
+            if (!Array.isArray(d.photos)) { d.photos = d.photo ? [d.photo] : []; delete d.photo; }
+            return d;
         }
         function saveCapture() {
             try { localStorage.setItem(CAPTURE_KEY, JSON.stringify(capture)); }
@@ -604,10 +608,9 @@
                 + '<div><span class="text-xs font-extrabold text-muted">' + z.code + '</span><div class="font-bold text-sm leading-snug">' + z.name + '</div></div>'
                 + '<span class="zone-status text-[11px] font-bold text-muted text-right"></span></div>'
                 + '<div class="mt-2 flex flex-wrap items-center gap-2">'
-                + '<label class="cursor-pointer bg-slate-700 hover:bg-slate-800 text-white font-bold py-1.5 px-3 rounded-lg text-xs flex items-center gap-1">📷 Фото зони'
+                + '<label class="zone-shot cursor-pointer bg-slate-700 hover:bg-slate-800 text-white font-bold py-1.5 px-3 rounded-lg text-xs flex items-center gap-1"><span class="zone-shot-text">📷 Фото зони</span>'
                 + '<input type="file" accept="image/*" capture="environment" class="hidden snap-input" data-snap-zone="' + z.code + '" data-snap-label="' + z.code + ' ' + z.name + '"></label>'
-                + '<div class="snap-preview hidden relative w-14 h-14"><img class="w-14 h-14 object-cover rounded-lg" alt="">'
-                + '<button type="button" class="snap-remove absolute -top-2 -right-2 bg-red-500 text-white rounded-full w-6 h-6 text-xs font-bold" data-snap-zone="' + z.code + '" title="Видалити фото">✕</button></div>'
+                + '<div class="zone-photos hidden grid grid-cols-3 gap-3 w-full"></div>'
                 + '<div class="ml-auto flex gap-1">' + btn(1, 'Незадовільно') + btn(2, 'Є зауваження') + btn(3, 'Чисто') + '</div></div>'
                 + '<textarea class="zone-comment hidden w-full mt-2 p-2 rounded-lg text-sm" rows="2" placeholder="Що не так (обовʼязково при оцінці 1 або 2)" data-zone="' + z.code + '"></textarea>'
                 + '</div>';
@@ -617,7 +620,7 @@
             const d = zoneData(z.code);
             const needComment = d.score > 0 && d.score < 3;
             const missing = [];
-            if (!d.photo) missing.push('немає фото');
+            if (!d.photos.length) missing.push('немає фото');
             if (!d.score) missing.push('немає оцінки');
             if (needComment && !String(d.comment || '').trim()) missing.push('потрібен коментар');
             return { data: d, missing: missing, ok: missing.length === 0 };
@@ -637,9 +640,20 @@
             picks.forEach(function (z) {
                 const card = cards.querySelector('.zone[data-zone="' + z.code + '"]');
                 const r = zoneCheck(z), d = r.data;
-                const prev = card.querySelector('.snap-preview');
-                if (d.photo) { prev.querySelector('img').src = d.photo.data; prev.classList.remove('hidden'); }
-                else { prev.classList.add('hidden'); prev.querySelector('img').removeAttribute('src'); }
+                // мініатюри: до 3, кожну можна прибрати; кнопка камери — поки менше 3
+                const strip = card.querySelector('.zone-photos');
+                const sig = d.photos.map(function (ph) { return ph.takenAt || ph.data.length; }).join('|');
+                if (strip.dataset.sig !== sig) {
+                    strip.dataset.sig = sig;
+                    strip.innerHTML = d.photos.map(function (ph, i) {
+                        return '<div class="snap-preview relative"><img class="w-full aspect-square object-cover rounded-lg" alt="" src="' + ph.data + '">'
+                            + '<button type="button" class="snap-remove absolute -top-2 -right-2 bg-red-500 text-white rounded-full w-6 h-6 text-xs font-bold" data-snap-zone="' + z.code + '" data-snap-idx="' + i + '" title="Видалити фото">✕</button></div>';
+                    }).join('');
+                }
+                const n = d.photos.length;
+                strip.classList.toggle('hidden', !n);
+                card.querySelector('.zone-shot').classList.toggle('hidden', n >= ZONE_MAX_PHOTOS);
+                card.querySelector('.zone-shot-text').textContent = n ? '📷 Ще фото (' + n + '/' + ZONE_MAX_PHOTOS + ')' : '📷 Фото зони (до ' + ZONE_MAX_PHOTOS + ')';
                 card.querySelectorAll('.zone-score').forEach(function (b) {
                     b.classList.remove('active-1', 'active-2', 'active-3');
                     if (Number(b.dataset.score) === d.score) b.classList.add('active-' + d.score);
@@ -663,8 +677,8 @@
             updateZonesItem(); saveCapture(); saveState();
         }
 
-        function removeSnapshot(itemId, code, scaleNo) {
-            if (code) { zoneData(code).photo = null; updateZonesItem(); }
+        function removeSnapshot(itemId, code, scaleNo, idx) {
+            if (code) { zoneData(code).photos.splice(Number(idx) || 0, 1); updateZonesItem(); }
             else if (scaleNo) { delete capture.scales.byNo[scaleNo]; updateScalesItem(); }
             else { capture.journal = null; updatePhotoItems(); }
             saveCapture(); saveState();
@@ -677,8 +691,13 @@
             if (!file) return;
             if (!validateEmployee()) return;
             const itemId = input.dataset.snapItem, code = input.dataset.snapZone, scaleNo = input.dataset.snapScale, label = input.dataset.snapLabel || '';
+            if (code && zoneData(code).photos.length >= ZONE_MAX_PHOTOS) { showToast('До ' + ZONE_MAX_PHOTOS + ' фото на зону — спершу видаліть зайве', true); return; }
             QC.snapshot(file, { label: label }).then(function (photo) {
-                if (code) { zoneData(code).photo = photo; updateZonesItem(); }
+                if (code) {
+                    const ph = zoneData(code).photos;
+                    if (ph.length >= ZONE_MAX_PHOTOS) { showToast('До ' + ZONE_MAX_PHOTOS + ' фото на зону', true); return; }
+                    ph.push(photo); updateZonesItem();
+                }
                 else if (scaleNo) { ensureScalesToday(); capture.scales.byNo[scaleNo] = photo; updateScalesItem(); }
                 else { capture.journal = { date: todayKey(), photo: photo }; updatePhotoItems(); }
                 saveCapture(); saveState();
@@ -773,7 +792,7 @@
             if (e.target.closest('.snap-remove')) {
                 e.stopPropagation();
                 const b = e.target.closest('.snap-remove');
-                removeSnapshot(b.dataset.snapItem, b.dataset.snapZone, b.dataset.snapScale);
+                removeSnapshot(b.dataset.snapItem, b.dataset.snapZone, b.dataset.snapScale, b.dataset.snapIdx);
                 return;
             }
             if (e.target.closest('.zone') || e.target.closest('.snap-item') || e.target.closest('.scale')) return;   // усередині карток галочка не чіпається
@@ -968,10 +987,12 @@
                 if (el.querySelector('.zones')) {
                     zones = todayZones().map(function (z) {
                         const d = zoneData(z.code);
-                        return { code: z.code, name: z.name, score: d.score, comment: String(d.comment || '').trim(), photo: d.photo };
+                        const photos = d.photos.slice(0, ZONE_MAX_PHOTOS);
+                        // photos — усі (сервер 3.4.2+); photo — перше, для старішого сервера
+                        return { code: z.code, name: z.name, score: d.score, comment: String(d.comment || '').trim(), photos: photos, photo: photos[0] || null };
                     });
                     report += '   🧹 ' + zones.map(function (z) {
-                        return z.code + ' ' + z.name + ': ' + z.score + ' ' + (SCORE_MARK[z.score] || '') + (z.comment ? ' (' + z.comment + ')' : '');
+                        return z.code + ' ' + z.name + ': ' + z.score + ' ' + (SCORE_MARK[z.score] || '') + (z.comment ? ' (' + z.comment + ')' : '') + (z.photos.length > 1 ? ', фото: ' + z.photos.length : '');
                     }).join(' · ') + '\n';
                 }
             });
