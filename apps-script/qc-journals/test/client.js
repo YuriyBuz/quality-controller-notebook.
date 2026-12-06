@@ -114,6 +114,20 @@ const ui = (w) => {
     ok('B2 поле employee на сервер не йде', !('employee' in sent));
   }
   {
+    // 3.4.1: сторінка бачить відповідь сервера (остаточні номери партій); збій колбека не ламає запис
+    const w = makeBrowser({ responder: b => b.action === 'login' ? GOOD : { result: 'success', batches: [{ n: 1, batch: '6341', from: '6339' }] } });
+    w.QC.configure({ url: URL, section: 'incoming', auth: true, catalog: false });
+    await w.QC.auth.login('7777');
+    let got = null, done = null;
+    const r = await w.QC.submit({ type: 'incoming', positions: [] }, Object.assign({ onResponse: j => { got = j; throw new Error('збій сторінки'); }, onDone: v => { done = v; } }, ui(w)));
+    await tick();
+    ok('B4a onResponse отримує відповідь сервера; виняток у ньому не ламає запис', r === 'sent' && done === 'sent' && got && got.batches[0].batch === '6341');
+    w.__state.online = false;
+    let called = false;
+    const q = await w.QC.submit({ type: 'incoming', positions: [] }, Object.assign({ onResponse: () => { called = true; } }, ui(w)));
+    ok('B4a у черзі (офлайн) onResponse не викликається', q === 'queued' && !called);
+  }
+  {
     const w = makeBrowser({ responder: b => b.action === 'login' ? GOOD : { result: 'error', code: 'UNKNOWN_TYPE', error: 'Невідомий тип' } });
     w.QC.configure({ url: URL, auth: true, catalog: false });
     await w.QC.auth.login('7777');

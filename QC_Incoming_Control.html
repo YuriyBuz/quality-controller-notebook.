@@ -492,6 +492,11 @@ label.shot.add{cursor:pointer}
 .shot.add.file .plus{font-size:calc(18px * var(--ui-scale))}
 #fulfillModal .sheet{max-height:92vh;overflow:auto}
 #fulfillModal .cp-shots{margin:6px 0 10px}
+.act-ret{width:100%;margin:10px 0 2px;padding:11px 12px;border-radius:12px;border:1.5px solid rgba(239,68,68,.55);background:transparent;color:#f87171;font-weight:700;font-size:14px}
+.act-ret.over{background:rgba(239,68,68,.12)}
+.act-ret:disabled{opacity:.5}
+.ai-box .need{margin-top:6px;color:#f87171}
+.ret-done{margin:10px 0;padding:10px 12px;border-radius:12px;background:rgba(239,68,68,.12);color:#fca5a5;font-weight:600}
 </style>
 </head>
 <body>
@@ -552,7 +557,7 @@ label.shot.add{cursor:pointer}
 
   <section class="panel hidden" id="pendingPanel"><div class="pad">
     <div class="eyebrow">Очікують документа <b id="pendingCount"></b></div>
-    <div class="hint">Умовно прийняті позиції. Натисніть, щоб додати документ (фото чи PDF) і закрити умову.</div>
+    <div class="hint">Умовно прийняті позиції. Натисніть, щоб додати документ (фото чи PDF) і закрити умову — або закрити як повернення, якщо документа не буде.</div>
     <div id="pendingList"></div>
   </div></section>
 
@@ -675,15 +680,34 @@ label.shot.add{cursor:pointer}
   <div class="sheet">
     <h2>Закрити умову</h2>
     <div id="fulfillInfo" class="rev"></div>
-    <label class="lab">📄 Документ — фото або PDF, до 6 сторінок</label>
-    <div class="cp-shots" id="fulfillShots"></div>
-    <div class="ai-box" id="fulfillAi"></div>
-    <textarea class="field" id="fulfillComment" rows="2" placeholder="Коментар (обовʼязково, якщо закриваєте без документа)"></textarea>
-    <div id="fulfillStatus" class="hint"></div>
-    <div class="acts">
-      <button class="act-no" onclick="closeModal('fulfillModal')">Назад</button>
-      <button class="act-go" id="fulfillBtn">Закрити умову</button>
+    <div id="fulfillForm">
+      <label class="lab">📄 Документ — фото або PDF, до 6 сторінок</label>
+      <div class="cp-shots" id="fulfillShots"></div>
+      <div class="ai-box" id="fulfillAi"></div>
+      <textarea class="field" id="fulfillComment" rows="2" placeholder="Коментар — обовʼязковий без документа, при ❌ від ШІ і для повернення (причина)"></textarea>
+      <div id="fulfillStatus" class="hint"></div>
+      <button type="button" class="act-ret" id="fulfillReturnBtn">❌ Документа не буде — закрити як повернення</button>
+      <div class="acts">
+        <button class="act-no" onclick="closeModal('fulfillModal')">Назад</button>
+        <button class="act-go" id="fulfillBtn">Закрити умову</button>
+      </div>
     </div>
+    <div id="fulfillDone" class="hidden">
+      <div class="ret-done">❌ Закрито як повернення. У журналі — «❌ Повернення» з причиною, керівнику пішов лист.</div>
+      <div class="acts">
+        <button class="act-no" onclick="closeModal('fulfillModal')">Готово</button>
+        <button class="act-go" id="fulfillReclBtn">📝 Оформити рекламацію</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="batchModal" class="modal hidden">
+  <div class="sheet">
+    <h2>Номер партії від сервера</h2>
+    <div class="hint">Сервер присвоїв остаточні номери партій сировини. Позначте товар саме цими номерами.</div>
+    <div id="batchList" class="rev"></div>
+    <div class="acts"><button class="act-go" onclick="closeModal('batchModal')">Зрозуміло</button></div>
   </div>
 </div>
 
@@ -1384,7 +1408,7 @@ label.shot.add{cursor:pointer}
 
         // Сервер, з яким сторінка працює повністю (рішення по позиціях, умовне приймання, тестовий режим).
         // Старіший сервер запис прийме, але нових полів не збереже — тоді попередження вгорі сторінки.
-        const MIN_SERVER = '3.4.0';
+        const MIN_SERVER = '3.4.1';
         function verLt(a, b) {
             const x = String(a).split('.').map(n => parseInt(n, 10) || 0), y = String(b).split('.').map(n => parseInt(n, 10) || 0);
             for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) < (y[i] || 0);
@@ -1401,7 +1425,7 @@ label.shot.add{cursor:pointer}
             const el = $('serverWarn'), v = serverOutdated();
             if (!el) return;
             el.classList.toggle('hidden', !v);
-            el.textContent = v ? '⚠️ Сервер v' + v + ' старіший за ' + MIN_SERVER + ': рішення по позиціях, умови й тестовий режим не збережуться. Повідомте адміністратора.' : '';
+            el.textContent = v ? '⚠️ Сервер v' + v + ' старіший за ' + MIN_SERVER + ': номер партії, рішення, умови й закриття як повернення працюватимуть неправильно. Повідомте адміністратора.' : '';
         }
 
         function esc(v) { return String(v === null || v === undefined ? '' : v).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch])); }
@@ -2056,7 +2080,7 @@ label.shot.add{cursor:pointer}
             POS_CPS.forEach(name => segState(name, p.checks[name], el));
             fillProductHint(p, el);
             const bh = el.querySelector('[data-hint="batch"]');
-            bh.textContent = p.touched.batch ? '' : (p.category === 'raw' && p.batch ? 'наступний номер після останнього в журналі' : (p.category === 'packaging' ? 'дата приймання' : (p.category === 'label' ? (p.batch ? 'з маркування (ШІ)' : 'з маркування — після фото') : '')));
+            bh.textContent = p.touched.batch ? (p.category === 'raw' ? 'зайнятий номер сервер замінить наступним вільним' : '') : (p.category === 'raw' ? (p.batch ? 'попередній номер — остаточний дасть сервер під час запису' : 'номер дасть сервер під час запису') : (p.category === 'packaging' ? 'дата приймання' : (p.category === 'label' ? (p.batch ? 'з маркування (ШІ)' : 'з маркування — після фото') : '')));
             el.querySelector('[data-hint="exp"]').textContent = p.expNote && !p.touched.expDate ? p.expNote : '';
             renderStrip(el.querySelector('[data-strip="marking"]'), p.marking, 'marking', p.key, !p.marking.length);
             if (!commonMode()) {
@@ -2434,6 +2458,7 @@ label.shot.add{cursor:pointer}
                 commonDocs: cm && !commonDocsAbsent() ? refs(S.commonDocs) : [],      // один документ на всі позиції — раз
                 positions: list.map(p => ({
                     lineIndex: p.lineIndex, product: p.product.trim(), category: p.category, batch: p.batch.trim(), quantity: p.quantity.trim(),
+                    batchAuto: p.category === 'raw' && !p.touched.batch,      // номер підставила сторінка — остаточний дасть сервер
                     prodDate: p.prodDate, expDate: p.expDate, mBatch: p.mBatch,
                     checkPackage: p.checks.package, checkMarking: p.checks.marking, checkDocs: p.checks.docs, checkOrganoleptic: p.checks.organoleptic,
                     comment: p.comment.trim(), docsAbsent: docsAbsent(p),
@@ -2465,7 +2490,7 @@ label.shot.add{cursor:pointer}
                 const src = active()[i];
                 const ai = src.check.state === 'done' ? src.check.text : (src.check.state === 'failed' || src.check.state === 'running' || !p.extraction ? '⏳ звірить сервер' : '');
                 h += '<div class="rev-p"><div class="rev-t">' + (i + 1) + '. ' + esc(p.product) + '</div>' +
-                    '<div>' + esc(CAT_NAME(p.category)) + ' · партія ' + esc(p.batch || '—') + ' · ' + esc(p.quantity || '—') + ' · вир. ' + esc(editValue('prodDate', p.prodDate) || '—') + ' · до ' + esc(editValue('expDate', p.expDate) || '—') + '</div>' +
+                    '<div>' + esc(CAT_NAME(p.category)) + ' · партія ' + esc(p.batch || '—') + (p.batchAuto ? ' <span class="muted">(остаточну дасть сервер)</span>' : '') + ' · ' + esc(p.quantity || '—') + ' · вир. ' + esc(editValue('prodDate', p.prodDate) || '—') + ' · до ' + esc(editValue('expDate', p.expDate) || '—') + '</div>' +
                     '<div>' + POS_CPS.map(n => '<span' + mark(src.checks[n]) + '>' + esc(CP[n].label.split(' ')[0]) + ' ' + esc((src.checks[n] || '').slice(0, 2)) + '</span>').join(' · ') + '</div>' +
                     '<div' + mark(ai) + '>ШІ: ' + esc(ai) + '</div>' +
                     (articleMismatch(src) ? '<div class="warn">⚠️ артикул товару не збігається з рядком накладної</div>' : '') +
@@ -2478,15 +2503,32 @@ label.shot.add{cursor:pointer}
             if (d.headerEdits.length) h += '<div class="edit">✏️ Шапка: ' + esc(d.headerEdits.map(e => e.field + ': «' + e.ai + '» → «' + e.now + '»').join('; ')) + '</div>';
             if (d.excludedLines.length) h += '<div class="muted">Не входить у приймання: ' + esc(d.excludedLines.map(x => 'рядок ' + x.lineIndex + (x.reason ? ' (' + x.reason + ')' : '')).join(', ')) + '</div>';
             h += S.test ? '<div class="warn"><b>🧪 ТЕСТ:</b> запис піде в аркуш «Вхідний контроль ТЕСТ», не в журнал; лист — з позначкою [ТЕСТ].</div></div>'
-                : '<div class="muted">Піде один лист про приймання з усіма позиціями і фото.</div></div>';
+                : '<div class="muted">Піде один лист про приймання: у вкладенні накладна і фото позицій з ❌, решта фото — посиланнями.</div></div>';
             return h;
         }
 
+        // Сервер присвоює номери партій сировини під час запису (3.4.1). Якщо номер змінився
+        // (зайнятий іншим прийманням) або його не було — показуємо остаточний, щоб на товарі був той самий.
+        function batchNotice(sent, r) {
+            const list = (r && r.batches) || [];
+            const rows = list.map(b => {
+                const sp = sent.positions[b.n - 1] || {};
+                const was = String(sp.batch || '');
+                return was === String(b.batch || '') ? null : { product: b.product, was: was, now: String(b.batch || '') };
+            }).filter(x => x && x.now);
+            if (!rows.length) return;
+            $('batchList').innerHTML = rows.map(x => '<div class="rev-p"><div class="rev-t">' + esc(x.product) + '</div><div>партія <b class="mono">' + esc(x.now) + '</b>' +
+                (x.was ? ' <span class="muted">(на екрані було ' + esc(x.was) + ' — цей номер уже зайнятий)</span>' : '') + '</div></div>').join('');
+            openModal('batchModal');
+        }
         function executeSend() {
             const sent = pendingData;
+            let reply = null;
             return QC.submit(pendingData, {
                 status: 'sendStatus', actions: 'sendActions', spinner: 'sendSpinner', button: 'confirmSendBtn',
+                onResponse: (r) => { reply = r; },
                 onDone: (how) => {
+                    if (how === 'sent' && reply) batchNotice(sent, reply);
                     bumpToday(how);
                     if (sent && sent.invoiceId) {
                         const e = loadInvoices().find(x => x.id === sent.invoiceId);
@@ -2527,10 +2569,11 @@ label.shot.add{cursor:pointer}
         document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('[data-pend]'); if (b) openFulfill(pending[+b.dataset.pend]); });
         function openFulfill(item) {
             if (!item || !QC.auth.require()) return;
-            F = { item: item, docs: [], check: emptyCheck(), busy: false };
+            F = { item: item, docs: [], check: emptyCheck(), busy: false, confirmReturn: 0, done: null };
             $('fulfillInfo').innerHTML = '<div class="rev-t">' + esc(item.product) + '</div><div>' + esc(item.supplier) + ', № ' + esc(item.docNum) + ' · прийнято ' + esc(item.time) + '</div>' +
                 '<div class="warn">Умова: ' + esc(item.condition || '—') + (item.due ? ' (до ' + esc(item.due) + ')' : '') + '</div>';
             $('fulfillComment').value = ''; $('fulfillStatus').textContent = '';
+            $('fulfillReturnBtn').classList.toggle('over', !!item.overdue);
             renderFulfill(); openModal('fulfillModal');
         }
         function renderFulfill() {
@@ -2539,12 +2582,19 @@ label.shot.add{cursor:pointer}
             const c = F.check, box = $('fulfillAi');
             let cls = '', html = '';
             if (c.state === 'running') { cls = 'busy'; html = 'ШІ звіряє документ із позицією… ' + since(c.startedAt) + ' <span class="muted">(зазвичай 15–30 с)</span>'; }
-            else if (c.state === 'done') { cls = c.status === 'ok' ? 'ok' : (c.status === 'warn' ? 'warn' : 'bad'); html = '<div class="ai-done">Перевірено ШІ за ' + c.secs + ' с — перевірте.</div>' + esc(c.text); }
+            else if (c.state === 'done') { cls = c.status === 'ok' ? 'ok' : (c.status === 'warn' ? 'warn' : 'bad'); html = '<div class="ai-done">Перевірено ШІ за ' + c.secs + ' с — перевірте.</div>' + esc(c.text) +
+                (fulfillAiBad() ? '<div class="need"><b>Документ не відповідає позиції.</b> Закрити умову можна лише з коментарем, чому його приймаєте, — або закрийте як повернення.</div>' : ''); }
             else if (c.state === 'failed') { cls = 'warn'; html = '⏳ ШІ не відповів (' + esc(c.error) + '). Умову можна закрити — документ звірить сервер.'; }
             else if (F.docs.length && !F.item.marking.length) html = 'Фото маркування цієї позиції немає — документ звірить сервер після закриття.';
             else if (!F.docs.length) html = 'Додайте документ — ШІ звірить його з маркуванням і накладною. Або напишіть нижче, чим закрито умову.';
             box.className = 'ai-box' + (cls ? ' ' + cls : ''); box.innerHTML = html;
+            const done = F.done;
+            $('fulfillForm').classList.toggle('hidden', !!done);
+            $('fulfillDone').classList.toggle('hidden', !done);
             $('fulfillBtn').disabled = F.busy || c.state === 'running';
+            $('fulfillReturnBtn').disabled = F.busy || c.state === 'running';
+            $('fulfillReturnBtn').textContent = F.confirmReturn > Date.now() ? 'Натисніть ще раз — закрити як ❌ повернення' : '❌ Документа не буде — закрити як повернення';
+            $('fulfillComment').placeholder = 'Коментар — обовʼязковий без документа, при ❌ від ШІ і для повернення (причина)';
         }
         function runFulfillCheck() {
             if (!F) return;
@@ -2562,10 +2612,12 @@ label.shot.add{cursor:pointer}
             }).catch(err => { if (F === my) F.check = Object.assign(emptyCheck(), { state: 'failed', sig: sig, error: (err && err.message) || 'збій' }); })
               .then(() => { if (F === my) renderFulfill(); });
         }
+        function fulfillAiBad() { return !!F && F.check.state === 'done' && F.check.sig === sigOf(F.docs) && /^❌/.test(String(F.check.text || '')); }
         $('fulfillBtn').onclick = function () {
             if (!F || F.busy) return;
             const comment = $('fulfillComment').value.trim();
             if (!F.docs.length && !comment) { showToast('Додайте документ або напишіть, чим закрито умову', true); return; }
+            if (fulfillAiBad() && !comment) { showToast('ШІ: документ не відповідає. Напишіть коментар, чому закриваєте умову, або закрийте як повернення', true); $('fulfillComment').focus(); return; }
             const my = F;
             F.busy = true; renderFulfill(); $('fulfillStatus').textContent = 'Записую…';
             QC.request('fulfillCondition', { recordId: F.item.recordId, test: S.test === true, docs: refs(F.docs), comment: comment,
@@ -2574,6 +2626,46 @@ label.shot.add{cursor:pointer}
                 closeModal('fulfillModal'); F = null; loadPending();
             }).catch(err => { $('fulfillStatus').textContent = '❌ ' + ((err && err.message) || 'Не вдалося записати'); })
               .then(() => { if (F === my) { F.busy = false; renderFulfill(); } });
+        };
+
+        // Документа не буде (чи він не той): «❌ Повернення» з причиною, далі — рекламація з даними позиції.
+        $('fulfillReturnBtn').onclick = function () {
+            if (!F || F.busy) return;
+            if (serverOutdated()) { showToast('Сервер старіший за ' + MIN_SERVER + ' — повернення не збережеться. Повідомте адміністратора.', true); return; }
+            const comment = $('fulfillComment').value.trim();
+            if (!comment) { showToast('Напишіть причину повернення в коментарі', true); $('fulfillComment').focus(); return; }
+            if (!(F.confirmReturn > Date.now())) {                 // друге натискання — підтвердження
+                F.confirmReturn = Date.now() + 5000; renderFulfill();
+                const my = F; setTimeout(() => { if (F === my) renderFulfill(); }, 5100);
+                return;
+            }
+            const my = F;
+            F.busy = true; F.confirmReturn = 0; renderFulfill(); $('fulfillStatus').textContent = 'Записую…';
+            QC.request('fulfillCondition', { recordId: F.item.recordId, test: S.test === true, outcome: 'returned', docs: refs(F.docs), comment: comment,
+                extraction: F.check.state === 'done' && F.check.sig === sigOf(F.docs) ? F.check.extraction : null }, 90000).then(r => {
+                if (r.duplicate && !/^❌/.test(r.decision || '')) { showToast('Цю умову вже закрито раніше: ' + (r.closed || ''), true); closeModal('fulfillModal'); F = null; loadPending(); return; }
+                my.done = { comment: comment, docs: my.docs.map(x => x.link).filter(Boolean) };
+                $('fulfillStatus').textContent = '';
+                showToast('❌ Закрито як повернення — лист надіслано');
+                loadPending();
+            }).catch(err => { $('fulfillStatus').textContent = '❌ ' + ((err && err.message) || 'Не вдалося записати'); })
+              .then(() => { if (F === my) { F.busy = false; renderFulfill(); } });
+        };
+        function pendingDateIso(t) { const m = String(t || '').match(/(\d{2})\.(\d{2})\.(\d{4})/); return m ? m[3] + '-' + m[2] + '-' + m[1] : ''; }
+        $('fulfillReclBtn').onclick = function () {
+            if (!F || !F.done) return;
+            const it = F.item;
+            const links = [].concat(it.marking || [], F.done.docs || [], it.docs || []).filter((v, i, a) => v && a.indexOf(v) === i);
+            const desc = [
+                'Вхідний контроль ' + (it.time || '') + ', накладна № ' + (it.docNum || '—') + '.',
+                'Товар: ' + it.product + (it.quantity ? ', кількість ' + it.quantity : '') + (it.batch ? ', наша партія ' + it.batch : '') + '.',
+                'Прийнято умовно: ' + (it.condition || '—') + (it.due ? ' (до ' + it.due + ')' : '') + '.',
+                'Повернення: ' + F.done.comment,
+                links.length ? 'Фото: ' + links.join(' ') : ''
+            ].filter(Boolean).join('\n');
+            const q = new URLSearchParams({ from: 'incoming', supplier: it.supplier || '', product: it.product || '', batch: it.batch || '',
+                date: pendingDateIso(it.time), doc: it.docNum || '', desc: desc });
+            window.open('QC_Reclamations.html#' + q.toString(), '_blank');
         };
 
         function resetForm() { openModal('confirmationModal'); }

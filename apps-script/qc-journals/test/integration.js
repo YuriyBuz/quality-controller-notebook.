@@ -672,7 +672,11 @@ group('M. Приймання з кількома позиціями: рядок 
   ok('M2 у листі обидва товари, правки, виключений рядок і розбіжність', /ADD-D-002 Консервант/.test(mail.body) && /ADD-D-001 Антиоксидант/.test(mail.body) && /Правки контролера: Шапка · Постачальник/.test(mail.body)
      && /Не включено в приймання:\n  рядок 3: Піддон — не стосується QC/.test(mail.body) && /<table/.test(mail.htmlBody) && /980 кг/.test(mail.htmlBody));
   const names = mail.attachments.map(bname);
-  ok('M2 вкладення без дублів: накладна, 2 документи, 2 маркування, транспорт, пакування, фото звіту = 8', names.length === 8 && /^Invoice_/.test(names[0]) && names.filter(n => /Incoming_Docs_/.test(n)).length === 2, names.join(' | '));
+  // 3.4.1: у вкладенні лише накладна і фото позицій з ❌ (тут ❌ немає); усі фото — посиланнями по позиціях
+  const photoPart = mail.body.slice(mail.body.indexOf('Фото (Drive'));
+  const listed = new Set(photoPart.match(/https:\/\/drive\.google\.com\/[^\s]+/g) || []);
+  ok('M2 вкладення: лише накладна; у тексті всі 8 фото посиланнями (накладна, 2 документи, 2 маркування, транспорт, пакування, фото звіту)', names.length === 1 && /^Invoice_/.test(names[0])
+     && listed.size === 8 && /📎 накладна: https/.test(photoPart) && /1\. ADD-D-002 Консервант:\n    маркування: https/.test(photoPart) && /<a href="https:[^"]+">маркування<\/a>/.test(mail.htmlBody), names.join(' | ') + ' / ' + listed.size);
   const rowsBefore = inc.rows.length;
   const again = env.__post(payload);
   ok('M3 повтор із черги пристрою — duplicate, ні рядків, ні листа', again.duplicate === true && inc.rows.length === rowsBefore && env.__state.sent.length === sent0 + 1);
@@ -1117,7 +1121,8 @@ group('U. Фото на Drive власника через сервіс «QC Фо
   const mail = env.__state.sent[env.__state.sent.length - 1];
   ok('U2 запис: фото звіту, транспорту, пакування — теж у сховищі; у теці акаунта нічого нового', w.result === 'success' && /store_/.test(row[17]) && /Транспорт: https:\/\/drive\.google\.com\/file\/d\/store_/.test(row.join(' '))
      && env.__state.files.length === local0, row[17]);
-  ok('U2 лист з вкладеннями читає фото зі сховища', env.__state.sent.length === sent0 + 1 && (mail.attachments || []).length >= 5, (env.__state.sent.length - sent0) + ' листів; ' + JSON.stringify(Object.keys(mail || {})) + ' ' + (mail && mail.subject));
+  ok('U2 лист: накладна у вкладенні читається зі сховища, решта фото — посилання на сховище', env.__state.sent.length === sent0 + 1 && (mail.attachments || []).length === 1
+     && /^Invoice_/.test(bname(mail.attachments[0])) && (mail.body.match(/drive\.google\.com\/file\/d\/store_/g) || []).length >= 5, (env.__state.sent.length - sent0) + ' листів; вкладень ' + (mail && (mail.attachments || []).length));
   // сервіс упав — фото не губляться
   env.__state.store.fail = true;
   const cp2 = env.__post({ action: 'checkPosition', token, deviceId: 'tab-1', product: 'ADD-D-001 Антиоксидант', marking: [{ data: PNG }], docs: [{ data: PNG }] });
@@ -1154,6 +1159,115 @@ group('U. Фото на Drive власника через сервіс «QC Фо
   env.__state.store.unreadable = true;   // перевірка доступу вже пройшла — далі не повторюється
   const cp3 = env.__post({ action: 'checkPosition', token, deviceId: 'tab-1', product: 'ADD-D-001 Антиоксидант', marking: [{ data: PNG }], docs: [{ data: PNG }] });
   ok('U6 доступ дали → фото у сховище; успішна перевірка запам\'ятовується', /store_/.test(cp2.marking[0]) && /store_/.test(cp3.marking[0]), cp2.marking[0] + ' / ' + cp3.marking[0]);
+}
+
+// =====================================================================
+group('V. 3.4.1: номер партії на сервері, закриття умови при ❌ і як повернення, вкладення листа, PDF накладної');
+{
+  // --- номер партії сировини присвоює сервер під час запису ---
+  const env = envAll({});                                   // без ШІ: лист іде одразу
+  const token = login(env, '7777').token;
+  const book = env.SpreadsheetApp.openById(DATA_ID);
+  const inc = book.getSheetByName('Вхідний контроль');
+  const pos = extra => Object.assign({ lineIndex: 0, product: 'ADD-D-001 Антиоксидант', category: 'raw', batch: '', quantity: '25 кг', decision: 'accepted',
+    checkPackage: '✅ Ціле', checkMarking: '✅ Відповідає', checkDocs: '✅ Наявні/ОК', checkOrganoleptic: '✅ Відповідає' }, extra || {});
+  const send = (id, positions, extra) => env.__post(Object.assign({ type: 'incoming', token, deviceId: 'tab-1', recordId: id, acceptanceId: id,
+    time: stamp(0, 9, 0).slice(0, 16).replace(' ', ', '), supplier: 'Азеліс', docNum: 'РН-1', transport: { check: '✅ Відповідає' }, files: [], positions }, extra || {}));
+  const rid = () => inc.rows[0].indexOf('recordId');
+  const batchesOf = (sheet, id) => sheet.rows.filter(r => String(r[rid()]).indexOf(id + '/') === 0).map(r => String(r[7]));
+
+  const h1 = send('h1', [pos({ batch: '6338' })]);
+  ok('V1 історія нумерації: ручний 6338 у порожньому журналі лишається', h1.result === 'success' && batchesOf(inc, 'h1').join() === '6338' && h1.batches[0].batch === '6338' && h1.batches[0].from === '', JSON.stringify(h1.batches));
+  // два планшети отримали ту саму пропозицію 6339 при розпізнаванні
+  const a = send('a', [pos({ batch: '6339', batchAuto: true }), pos({ product: 'ADD-D-002 Консервант', batch: '6340', batchAuto: true })]);
+  const sentB = env.__state.sent.length;
+  const b = send('b', [pos({ batch: '6339', batchAuto: true })]);
+  ok('V2 перший планшет: 6339, 6340 без змін', batchesOf(inc, 'a').join() === '6339,6340' && a.batches.every(x => !x.from), JSON.stringify(a.batches));
+  ok('V2 другий з тією самою пропозицією: сервер дав 6341, у відповіді «було 6339»', batchesOf(inc, 'b').join() === '6341' && b.batches[0].from === '6339' && b.batches[0].batch === '6341', JSON.stringify(b.batches));
+  const mb = env.__state.sent[sentB];
+  const ev = book.getSheetByName('Журнал_подій').rows.filter(r => r[2] === 'batch.reassigned');
+  ok('V2 у листі й журналі подій — заміна номера', /⚠️ Партію змінено сервером: 6339 → 6341/.test(mb.body) && /було 6339/.test(mb.htmlBody) && ev.length === 1 && /6339 → 6341/.test(ev[0].join(' ')), mb.body.split('\n').filter(l => /Партію/.test(l)).join(' | '));
+  const c = send('c', [pos({ batch: '7000' }), pos({ batch: '6339' }), pos({ batch: 'б/н' }), pos({ batch: '' }), pos({ category: 'packaging', batch: '06.12.2026' }), pos({ batch: '7000' })]);
+  ok('V3 ручні: вільний 7000 лишається, зайняті 6339 і повтор 7000 — наступні вільні, «б/н» і тара не чіпаються, порожній — присвоєно', batchesOf(inc, 'c').join() === '7000,7001,б/н,7002,06.12.2026,7003'
+     && c.batches.map(x => x.from).join() === ',6339,,,7000', batchesOf(inc, 'c').join() + ' / ' + JSON.stringify(c.batches));
+  const again = send('b', [pos({ batch: '6339', batchAuto: true })]);
+  ok('V4 повтор того самого запису — duplicate, нового номера немає', again.duplicate === true && batchesOf(inc, 'b').join() === '6341');
+  const t1 = send('t1', [pos({ batch: '7004', batchAuto: true })], { test: true });
+  const t2 = send('t2', [pos({ batch: '7004', batchAuto: true })], { test: true });
+  const ts = book.getSheetByName('Вхідний контроль ТЕСТ');
+  ok('V5 тестовий режим: номери враховують журнал і тестовий аркуш; журнал далі пропонує 7004', batchesOf(ts, 't1').join() === '7004' && batchesOf(ts, 't2').join() === '7005' && t2.batches[0].from === '7004' && env.suggestRawBatch_() === 7004, env.suggestRawBatch_());
+  const env0 = envAll({});
+  const tok0 = login(env0, '7777').token;
+  const e0 = env0.__post({ type: 'incoming', token: tok0, deviceId: 'tab-1', recordId: 'z', acceptanceId: 'z', time: stamp(0, 9, 0).slice(0, 16).replace(' ', ', '), supplier: 'X', docNum: '1',
+    transport: { check: '✅ Відповідає' }, files: [], positions: [pos({ batch: '', batchAuto: true })] });
+  ok('V6 без історії нумерації номер не вигадується', e0.result === 'success' && e0.batches[0].batch === '', JSON.stringify(e0.batches));
+
+  // --- вкладення: лише накладна і фото позицій з ❌ ---
+  const s0 = env.__state.sent.length;
+  send('m1', [
+    pos({ batch: '', marking: [{ data: PNG }], docs: [{ data: PNG }], cpPhotos: { package: [{ data: PNG }] } }),
+    pos({ product: 'ADD-D-002 Консервант', checkPackage: '❌ Пошкоджене', decision: 'returned', marking: [{ data: PNG }], docs: [{ data: PNG }], cpPhotos: { package: [{ data: PNG }] } })
+  ], { invoicePhoto: { data: PNG }, transport: { check: '✅ Відповідає', photos: [{ data: PNG }] }, files: [{ data: PNG }] });
+  const mm = env.__state.sent[s0];
+  const an = mm.attachments.map(bname);
+  ok('V7 вкладення: накладна + маркування, документ, пакування позиції з ❌; позиція ✅, транспорт і фото звіту — лише посиланнями', an.length === 4 && /^Incoming_Invoice_/.test(an[0])
+     && an.filter(n => /^Incoming_Marking_.*ADD-D-002/.test(n)).length === 1 && an.filter(n => /^Incoming_Docs_.*ADD-D-002/.test(n)).length === 1 && an.filter(n => /^Incoming_CP_package_.*ADD-D-002/.test(n)).length === 1, an.join(' | '));
+  ok('V7 у тексті: 📎 біля вкладених, без 📎 — решта', /2\. ADD-D-002 Консервант:\n    📎 маркування: https/.test(mm.body) && /1\. ADD-D-001 Антиоксидант:\n    маркування: https/.test(mm.body) && /Транспорт:\n    транспорт: https/.test(mm.body), mm.body.slice(mm.body.indexOf('Фото (Drive')));
+  const s1 = env.__state.sent.length;
+  send('m2', [pos({ marking: [{ data: PNG }] })], { invoicePhoto: { data: PNG }, transport: { check: '❌ Бруд/Шкідники', photos: [{ data: PNG }] } });
+  const an2 = env.__state.sent[s1].attachments.map(bname);
+  ok('V8 транспорт ❌ → його фото у вкладенні; маркування позиції ✅ — ні', an2.length === 2 && /Incoming_Invoice_/.test(an2[0]) && /Incoming_CP_transport_/.test(an2[1]), an2.join(' | '));
+}
+{
+  // --- закриття умови: ❌ від ШІ без коментаря не можна; «Закрити як повернення» ---
+  const env = envAll({ props: GEM, ai: responder(DOCS_OK) });
+  const token = login(env, '7777').token;
+  const book = env.SpreadsheetApp.openById(DATA_ID);
+  const inc = book.getSheetByName('Вхідний контроль');
+  const r1 = env.__post({ action: 'recognizeInvoice', token, deviceId: 'tab-1', photo: { data: PNG } });
+  const cp = env.__post({ action: 'checkPosition', token, deviceId: 'tab-1', invoiceId: r1.invoiceId, lineIndex: 2, product: 'ADD-D-001 Антиоксидант', marking: [{ data: PNG }], docs: [{ data: PNG }] });
+  // дати в позиції інші, ніж у документі (DOCS_OK) → звірка нового документа дасть ❌
+  const cond = (n, product) => ({ lineIndex: n, product, category: 'raw', batch: String(6500 + n), quantity: '25 кг', prodDate: '2025-01-10', expDate: '2026-01-10',
+    checkPackage: '✅ Ціле', checkMarking: '✅ Відповідає', checkDocs: '❌ Відсутні/Не коректні', checkOrganoleptic: '✅ Відповідає', docsAbsent: true, docs: [],
+    marking: cp.marking.map(link => ({ link })), decision: 'conditional', condition: 'очікується документ якості', conditionDue: '2026-12-01' });
+  env.__post({ type: 'incoming', token, deviceId: 'tab-1', recordId: 'acc-v', acceptanceId: 'acc-v', time: stamp(0, 9, 0).slice(0, 16).replace(' ', ', '),
+    supplier: 'Азеліс', docNum: 'РН-0001463', invoiceId: r1.invoiceId, invoicePhotoLink: r1.photoLink, transport: { check: '✅ Відповідає' }, files: [],
+    positions: [cond(2, 'ADD-D-001 Антиоксидант'), cond(1, 'ADD-D-002 Консервант')] });
+  env.processIncomingQueue();
+  const H1 = inc.rows[0], idx = n => H1.indexOf(n);
+  const rowOf = id => inc.rows.find(r => r[idx('recordId')] === id);
+  const cp2 = env.__post({ action: 'checkPosition', token, deviceId: 'tab-1', invoiceId: r1.invoiceId, lineIndex: 2, product: 'ADD-D-001 Антиоксидант', marking: cp.marking.map(link => ({ link })), docs: [{ data: PNG }] });
+  const sent0 = env.__state.sent.length;
+  const f1 = env.__post({ action: 'fulfillCondition', token, deviceId: 'tab-1', recordId: 'acc-v/1', docs: cp2.docs.map(link => ({ link })), extraction: cp2.extraction });
+  ok('V9 ШІ каже ❌, коментаря немає → NEED_COMMENT; рядок і пошта без змін', f1.result === 'error' && f1.code === 'NEED_COMMENT' && /Напишіть коментар/.test(f1.error)
+     && rowOf('acc-v/1')[idx('Рішення')] === '⚠️ Прийнято умовно' && !rowOf('acc-v/1')[idx('Умову закрито')] && env.__state.sent.length === sent0, f1.error);
+  const f2 = env.__post({ action: 'fulfillCondition', token, deviceId: 'tab-1', recordId: 'acc-v/1', docs: cp2.docs.map(link => ({ link })), extraction: cp2.extraction, comment: 'дати в сертифікаті за старою партією, постачальник підтвердив' });
+  const rw = rowOf('acc-v/1'), m2 = env.__state.sent[env.__state.sent.length - 1];
+  ok('V9 з коментарем — закрито ✅, висновок ШІ ❌ у рядку, тема листа з ⚠️', f2.result === 'success' && f2.decision === '✅ Прийнято' && rw[idx('Рішення')] === '✅ Прийнято' && /^❌/.test(rw[idx('Звірка документів ШІ')])
+     && /постачальник підтвердив$/.test(rw[idx('Умову закрито')]) && /^⚠️ QC Умову закрито: /.test(m2.subject), m2.subject);
+  ok('V10 «Закрити як повернення» без причини — помилка', env.__post({ action: 'fulfillCondition', token, deviceId: 'tab-1', recordId: 'acc-v/2', outcome: 'returned' }).result === 'error');
+  const sent1 = env.__state.sent.length;
+  const f3 = env.__post({ action: 'fulfillCondition', token, deviceId: 'tab-1', recordId: 'acc-v/2', outcome: 'returned', comment: 'документа не буде, товар повертаємо' });
+  const rr = rowOf('acc-v/2'), m3 = env.__state.sent[env.__state.sent.length - 1];
+  ok('V10 закрито як повернення: Рішення ❌, Документи ❌, «Умову закрито» з причиною', f3.result === 'success' && f3.decision === '❌ Повернення' && rr[idx('Рішення')] === '❌ Повернення'
+     && rr[14] === '❌ Відсутні/Не коректні' && /· повернення: документа не буде, товар повертаємо$/.test(rr[idx('Умову закрито')]), rr[idx('Умову закрито')]);
+  ok('V10 лист «❌ QC Повернення після умовного приймання» з порадою оформити рекламацію; список очікування порожній', env.__state.sent.length === sent1 + 1
+     && /^❌ QC Повернення після умовного приймання: Азеліс, № РН-0001463 · ADD-D-002 Консервант$/.test(m3.subject) && /оформіть рекламацію/.test(m3.body)
+     && env.__post({ action: 'listPending', token, deviceId: 'tab-1' }).items.length === 0, m3.subject);
+  const dup = env.__post({ action: 'fulfillCondition', token, deviceId: 'tab-1', recordId: 'acc-v/2', outcome: 'returned', comment: 'ще раз' });
+  ok('V10 повтор — duplicate з рішенням', dup.duplicate === true && dup.decision === '❌ Повернення');
+  const rep = env.incomingReportThisMonth();
+  ok('V11 місячний звіт рахує повернення після умовного приймання', rep.suppliers.reduce((t, x) => t + x.returned, 0) === 1 && rep.suppliers.reduce((t, x) => t + x.conditional, 0) === 0, JSON.stringify(rep.suppliers));
+
+  // --- PDF накладної і PDF документа ---
+  const PDF64 = 'data:application/pdf;base64,' + Buffer.from('%PDF-1.4\n%%EOF', 'latin1').toString('base64');
+  const calls0 = env.__state.fetchCalls.length;
+  const rp = env.__post({ action: 'recognizeInvoice', token, deviceId: 'tab-1', photo: { data: PDF64 } });
+  const gem = env.__state.fetchCalls.slice(calls0).find(c => /generativelanguage/.test(c.url));
+  const parts = gem && gem.body.contents[0].parts || [];
+  ok('V12 PDF накладної: сервер приймає, ШІ отримує application/pdf, файл .pdf', rp.result === 'success' && parts.some(p => p.inline_data && p.inline_data.mime_type === 'application/pdf')
+     && /\.pdf$/.test(env.__state.files[env.__state.files.length - 1].name), rp.error || JSON.stringify(parts.map(p => p.inline_data ? p.inline_data.mime_type : 'text')));
+  ok('V12 не картинка й не PDF — відмова', env.__post({ action: 'recognizeInvoice', token, deviceId: 'tab-1', photo: { data: 'data:text/plain;base64,QQ==' } }).result === 'error');
 }
 
 console.log(`\n${fail ? '✗' : '✓'} пройдено ${pass}, провалено ${fail}`);

@@ -7,7 +7,7 @@
 //  постачальник, № документа, товар (рядок підбирає ШІ) і кількість.
 //  Якщо на пристрої не вийшло (офлайн, збій), те саме зробить черга Verify.gs.
 // =========================================================================
-const FILE_VERSION_INVOICE = '3.4.0';   // версія цього файлу; /exec і selfTest() звіряють усі файли з CODE_VERSION
+const FILE_VERSION_INVOICE = '3.4.1';   // версія цього файлу; /exec і selfTest() звіряють усі файли з CODE_VERSION
 
 const INVOICE_SHEET = 'Накладні ШІ';
 const INVOICE_HEADERS = ['ID накладної', 'Дата розпізнавання', 'Контролер', 'Тип документа', '№ документа', 'Дата документа',
@@ -25,8 +25,9 @@ function invoiceId_() {
 function handleRecognizeInvoice_(data, session) {
   requireIncoming_();
   const photo = data.photo;
-  if (!photo || !/^data:image\//.test(String(photo.data || ''))) {
-    throw fail_('BAD_REQUEST', 'Немає фото накладної');
+  // фото з камери чи галереї або PDF-файл (3.4.0 дозволила PDF на сторінці, з 3.4.1 його приймає й сервер)
+  if (!photo || !/^data:(image\/[\w.+-]+|application\/pdf);base64,/.test(String(photo.data || ''))) {
+    throw fail_('BAD_REQUEST', 'Немає фото чи PDF накладної');
   }
   const id = invoiceId_();
   const blobs = createBlobs_([photo], fileBaseName_('Invoice', id));

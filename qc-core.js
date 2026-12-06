@@ -621,7 +621,7 @@
 
     /* ---------------------------------------------------------------
        ВІДПРАВКА З ІНТЕРФЕЙСОМ
-       ui = { status, actions, spinner, button, okText, onDone }
+       ui = { status, actions, spinner, button, okText, onDone, onResponse }
        Повертає 'sent' | 'queued' | 'rejected' | 'failed' | 'busy'
 
        Форма очищається ЛИШЕ у відповідь на 'sent' або 'queued':
@@ -693,7 +693,9 @@
             ? Promise.reject(Object.assign(new Error('offline'), { offline: true }))
             : sendRecord(payload);
 
-        return attempt.then(function () {
+        return attempt.then(function (json) {
+            // ui.onResponse — відповідь сервера (напр. остаточні номери партій у вхідному контролі)
+            if (ui.onResponse) { try { ui.onResponse(json); } catch (e) { /* сторінка не повинна зламати запис */ } }
             setStatus(ui.okText || '✅ Записано на сервері', '#059669');
             return finish('sent');
         }).catch(function (err) {
