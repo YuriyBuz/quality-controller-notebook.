@@ -837,12 +837,13 @@ group('O. Один документ якості на всі позиції (3.3
   const token = login(env, '7777').token;
   const inc = env.SpreadsheetApp.openById(DATA_ID).getSheetByName('Вхідний контроль');
   const r1 = env.__post({ action: 'recognizeInvoice', token, deviceId: 'tab-1', photo: { data: PNG } });
-  ok('O1 відповіді нових дій несуть версію сервера', r1.version === '3.3.0' && env.__post({ action: 'matchInvoiceLines', token, deviceId: 'tab-1', invoiceId: r1.invoiceId }).version === '3.3.0');
+  const VER = require('fs').readFileSync(require('path').join(__dirname, '..', 'Util.gs'), 'utf8').match(/^const CODE_VERSION = '([^']+)'/m)[1];
+  ok('O1 відповіді нових дій несуть версію сервера', r1.version === VER && env.__post({ action: 'matchInvoiceLines', token, deviceId: 'tab-1', invoiceId: r1.invoiceId }).version === VER);
   const cp = env.__post({ action: 'checkPosition', token, deviceId: 'tab-1', invoiceId: r1.invoiceId, lineIndex: 2, product: 'ADD-D-001 Антиоксидант', commonDoc: true,
     marking: [{ data: PNG }], docs: [{ data: PNG }, { data: PNG }, { data: PNG }, { data: PNG }, { data: PNG }] });
   const pr = promptOf(env.__state.fetchCalls[env.__state.fetchCalls.length - 1].params);
   const imgs = env.__state.fetchCalls[env.__state.fetchCalls.length - 1].body.contents[0].parts.length - 1;
-  ok('O1 спільний документ: ШІ знає, що в ньому кілька товарів, і бачить усі 5 сторінок', /ОДИН НА ВСЮ ПОСТАВКУ/.test(pr) && /рядка чи розділу про наш товар/.test(pr) && imgs === 6 && cp.version === '3.3.0', imgs);
+  ok('O1 спільний документ: ШІ знає, що в ньому кілька товарів, і бачить усі 5 сторінок', /ОДИН НА ВСЮ ПОСТАВКУ/.test(pr) && /рядка чи розділу про наш товар/.test(pr) && imgs === 6 && cp.version === VER, imgs);
 
   const docsBefore = env.__state.files.filter(f => /Incoming_Docs/.test(f.name)).length;
   const sent0 = env.__state.sent.length;
@@ -876,6 +877,34 @@ group('O. Один документ якості на всі позиції (3.3
   const common = qp.filter(t => /ОДИН НА ВСЮ ПОСТАВКУ/.test(t)).length;
   ok('O4 черга: дві позиції зі спільним документом — ШІ знає, що він на всю поставку; позиції без документа — ні', w3.mail === 'deferred' && qp.length === 4 && common === 2, qp.length + ' / ' + common);
   ok('O4 рядки без документа після черги — «❌ документ якості відсутній»', rows2.every(r => /документ якості відсутній/.test(r[idx('Звірка документів ШІ')])), rows2.map(r => r[idx('Звірка документів ШІ')]).join(' | '));
+}
+
+// =====================================================================
+group('P. Неповне оновлення і збій ШІ: видно одразу, фото не дублюються (3.3.1)');
+{
+  const env = envAll({ props: GEM, ai: responder(DOCS_OK) });
+  ok('P1 /exec: «файли: ✓ усі <версія>»', /файли: ✓ усі 3\.3\.1/.test(env.doGet().getContent()), env.doGet().getContent());
+
+  // так було на проді: Util.gs новий, Ai.gs старий (без FILE_VERSION_AI і без promptPositionDocs_)
+  const old = envAll({ props: GEM, ai: responder(DOCS_OK), patchSrc: { 'Ai.gs': src => src.replace(/^const FILE_VERSION_AI.*$/m, '').replace('function promptPositionDocs_(', 'function promptPositionDocs_GONE(') } });
+  const page = old.doGet().getContent();
+  ok('P2 /exec зі старим Ai.gs: «⚠️ НЕ ОНОВЛЕНО: Ai.gs старий»', /⚠️ НЕ ОНОВЛЕНО: Ai\.gs старий/.test(page) && !/файли: ✓/.test(page), page);
+  const t2 = login(old, '7777').token;
+  const r1 = old.__post({ action: 'recognizeInvoice', token: t2, deviceId: 'tab-1', photo: { data: PNG } });
+  const files0 = old.__state.files.length;
+  const c1 = old.__post({ action: 'checkPosition', token: t2, deviceId: 'tab-1', invoiceId: r1.invoiceId, lineIndex: 2, product: 'ADD-D-001 Антиоксидант', marking: [{ data: PNG }], docs: [{ data: PNG }, { data: PNG }] });
+  ok('P2 checkPosition при зламаному Ai.gs: не помилка, а посилання на фото + aiError', c1.result === 'success' && c1.marking.length === 1 && c1.docs.length === 2 && /promptPositionDocs_ is not defined/.test(c1.aiError) && !c1.check, JSON.stringify(c1).slice(0, 200));
+  const files1 = old.__state.files.length;
+  const c2 = old.__post({ action: 'checkPosition', token: t2, deviceId: 'tab-1', invoiceId: r1.invoiceId, lineIndex: 2, product: 'ADD-D-001 Антиоксидант', marking: c1.marking.map(link => ({ link })), docs: c1.docs.map(link => ({ link })) });
+  ok('P2 повторна спроба з посиланнями — жодного нового файлу на Drive', files1 - files0 === 3 && old.__state.files.length === files1 && c2.aiError, (files1 - files0) + ' / ' + (old.__state.files.length - files1));
+  const ev = old.SpreadsheetApp.openById(DATA_ID).getSheetByName('Журнал_подій').rows;
+  ok('P2 збій записано в журнал подій як position.checkFailed', ev.some(r => r[2] === 'position.checkFailed' && /promptPositionDocs_/.test(r[6])));
+
+  // ШІ недоступний (503) на правильному коді — те саме: посилання є, aiError є
+  const down = envAll({ props: GEM, ai: () => ({ code: 503, body: '{"error":{"message":"overloaded","status":"UNAVAILABLE"}}' }) });
+  const t3 = login(down, '7777').token;
+  const c3 = down.__post({ action: 'checkPosition', token: t3, deviceId: 'tab-1', product: 'ADD-D-001 Антиоксидант', marking: [{ data: PNG }], docs: [{ data: PNG }] });
+  ok('P3 ШІ недоступний: посилання на фото повернуто, у відповіді aiError', c3.result === 'success' && c3.marking.length === 1 && c3.docs.length === 1 && !!c3.aiError, JSON.stringify(c3).slice(0, 160));
 }
 
 console.log(`\n${fail ? '✗' : '✓'} пройдено ${pass}, провалено ${fail}`);

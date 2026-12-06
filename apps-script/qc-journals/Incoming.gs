@@ -11,6 +11,7 @@
 //  Якщо на пристрої ШІ не встиг (офлайн, збій), рядки лягають з «⏳», черга
 //  (Verify.gs) довершує звірку, і тоді ж іде той самий один лист.
 // =========================================================================
+const FILE_VERSION_INCOMING = '3.3.1';   // версія цього файлу; /exec і selfTest() звіряють усі файли з CODE_VERSION
 
 const INCOMING_SHEET = 'Вхідний контроль';
 const ACCEPT_MAIL_MAX_WAIT_MIN = 90;              // довше лист не чекає черги ШІ
@@ -118,12 +119,23 @@ function handleCheckPosition_(data, session) {
   const docs = docsAbsent ? [] : savePhotoList_(data.docs, 'Incoming_Docs', name);
   if (!marking.length) throw fail_('BAD_REQUEST', 'Немає фото маркування');
 
-  // Спільний документ на кілька товарів буває довшим — до 6 сторінок
-  const docBlobs = docs.slice(0, 6).map(driveBlob_).filter(Boolean);
-  const markBlobs = marking.slice(0, 3).map(driveBlob_).filter(Boolean);
-  const parts = [{ text: promptPositionDocs_({ docPages: docBlobs.length, markingPhotos: markBlobs.length, product: name, invoiceLine: lineForAi_(line), commonDoc: !!data.commonDoc }) }]
-    .concat(docBlobs.map(aiImagePartFromBlob_)).concat(markBlobs.map(aiImagePartFromBlob_));
-  const ai = aiAsk_(parts, { json: true });
+  // Фото вже на Drive. Якщо далі щось впаде (ШІ, старий файл проєкту) — посилання все одно
+  // повертаємо: сторінка шле їх далі, а не вантажить ті самі знімки вдруге
+  // (на тесті 3.3.0 зі старим Ai.gs так набралось 120 зайвих файлів)
+  let ai, docBlobs, markBlobs;
+  try {
+    // Спільний документ на кілька товарів буває довшим — до 6 сторінок
+    docBlobs = docs.slice(0, 6).map(driveBlob_).filter(Boolean);
+    markBlobs = marking.slice(0, 3).map(driveBlob_).filter(Boolean);
+    const parts = [{ text: promptPositionDocs_({ docPages: docBlobs.length, markingPhotos: markBlobs.length, product: name, invoiceLine: lineForAi_(line), commonDoc: !!data.commonDoc }) }]
+      .concat(docBlobs.map(aiImagePartFromBlob_)).concat(markBlobs.map(aiImagePartFromBlob_));
+    ai = aiAsk_(parts, { json: true });
+  } catch (e) {
+    const msg = String((e && e.message) || e);
+    logEvent_('error', 'position.checkFailed', { actor: session.name, device: data.deviceId, section: 'incoming',
+      details: (data.invoiceId || '-') + ' рядок ' + (lineIndex || '-') + ': ' + msg });
+    return { result: 'success', version: CODE_VERSION, marking: marking, docs: docs, aiError: msg };
+  }
   const ctx = { line: line, product: name, entered: { prodDate: data.prodDate, expDate: data.expDate },
                 docPages: docBlobs.length, markingPhotos: markBlobs.length, docsAbsent: docsAbsent };
   const r = evaluateDocsCheck_(ai.data, ctx);
@@ -205,6 +217,10 @@ function positionInvoiceCheck_(acc, p, inv, line) {
   }
   if (acc.header.docNum && (inv['номер'] || inv['номер_ттн']) && !(sameDocNum_(acc.header.docNum, inv['номер']) || sameDocNum_(acc.header.docNum, inv['номер_ттн']))) {
     mm.push({ field: '№ Документа', entered: acc.header.docNum, invoice: inv['номер'] || inv['номер_ттн'] });
+  }
+  const lineText = (line['назва'] || '') + ' ' + (line['код_артикул'] || '');
+  if (p.product && !sameArticle_(p.product, lineText)) {
+    mm.push({ field: 'Артикул товару', entered: articleCodes_(p.product).join(', '), invoice: articleCodes_(lineText).join(', ') });
   }
   if (p.quantity && line['кількість'] !== null && line['кількість'] !== undefined && !sameQty_(p.quantity, line['кількість'], line['од_виміру'])) {
     mm.push({ field: 'Кількість', entered: p.quantity, invoice: fmtNum_(line['кількість']) + (line['од_виміру'] ? ' ' + line['од_виміру'] : '') });

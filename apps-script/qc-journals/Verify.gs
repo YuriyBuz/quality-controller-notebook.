@@ -17,9 +17,10 @@
 //
 //  Установка: один раз запустити installTriggers() з редактора Apps Script.
 // =========================================================================
+const FILE_VERSION_VERIFY = '3.3.1';   // версія цього файлу; /exec і selfTest() звіряють усі файли з CODE_VERSION
 
 const VERIFY_EVERY_MIN = 5;
-const VERIFY_MAX_ROWS = 5;            // записів з ШІ за прохід — щоб укластися в ліміт часу
+const VERIFY_MAX_ROWS = 10;           // записів з ШІ за прохід; час стереже VERIFY_BUDGET_MS (приймання буває на 9+ позицій)
 const VERIFY_BUDGET_MS = 240000;      // 4 хв із 6 дозволених
 const VERIFY_MAX_ATTEMPTS = 3;
 const VERIFY_LOOKBACK_ROWS = 400;     // дивимось лише хвіст аркуша

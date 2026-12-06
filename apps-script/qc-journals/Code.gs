@@ -9,6 +9,7 @@
 //  і import_data.html читають їх за номером. Нові колонки (recordId,
 //  emp_id) дописуються В КІНЕЦЬ і створюються самі при першому запису.
 // =========================================================================
+const FILE_VERSION_CODE = '3.3.1';   // версія цього файлу; /exec і selfTest() звіряють усі файли з CODE_VERSION
 
 // -------------------------------------------------------------------------
 //  ТОЧКИ ВХОДУ
@@ -23,8 +24,14 @@ function doGet() {
   return ContentService.createTextOutput(
     'QC Journals v' + CODE_VERSION + ' | ' + now_() + '\n' +
     'розділи: ' + SECTIONS.join(', ') + '\n' +
-    'історія: ' + (SERVE_HISTORY ? 'так' : 'ні')
+    'історія: ' + (SERVE_HISTORY ? 'так' : 'ні') + '\n' +
+    filesLine_()
   );
+}
+
+function filesLine_() {
+  const bad = filesCheck_();
+  return bad.length ? '⚠️ НЕ ОНОВЛЕНО: ' + bad.join(', ') + ' — замініть ці файли і оновіть розгортання' : 'файли: ✓ усі ' + CODE_VERSION;
 }
 
 function doPost(e) {
@@ -462,6 +469,7 @@ function ensureColumn_(sheet, name) {
 // =========================================================================
 function selfTest() {
   Logger.log('Версія: %s', CODE_VERSION);
+  Logger.log(filesLine_());
   Logger.log('Виконується від: %s', Session.getEffectiveUser().getEmail());
   Logger.log('Розділи цього розгортання: %s', SECTIONS.join(', '));
   Logger.log('Обслуговує історію: %s', SERVE_HISTORY ? 'так' : 'ні');

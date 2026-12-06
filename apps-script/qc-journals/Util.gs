@@ -8,7 +8,7 @@
 //  рівно те, через що чотири розділи півроку працювали на старому коді.
 // =========================================================================
 
-const CODE_VERSION = '3.3.0';
+const CODE_VERSION = '3.3.1';
 const TIMEZONE = 'Europe/Kyiv';
 
 // Таблиця з журналами. Звертаємось за ID, а не через getActiveSpreadsheet():
@@ -239,6 +239,27 @@ function recipients_() {
 function clearEmailCache() {
   CacheService.getScriptCache().remove('qc_email_list');
   Logger.log('Кеш адрес очищено. Наступний лист прочитає аркуш «%s» заново.', EMAIL_SHEET);
+}
+
+/**
+ * Чи всі файли проєкту тієї самої версії, що й Util.gs. Файл, який забули замінити під
+ * час оновлення, інакше видно лише з помилок «… is not defined» посеред роботи
+ * (так було на першому тесті 3.3.0: Util.gs новий, Ai.gs — старий).
+ * Повертає перелік розбіжностей; порожній — усе гаразд.
+ */
+function filesCheck_() {
+  const v = {
+    'Auth.gs': typeof FILE_VERSION_AUTH === 'undefined' ? '' : FILE_VERSION_AUTH,
+    'Code.gs': typeof FILE_VERSION_CODE === 'undefined' ? '' : FILE_VERSION_CODE,
+    'Catalog.gs': typeof FILE_VERSION_CATALOG === 'undefined' ? '' : FILE_VERSION_CATALOG,
+    'History.gs': typeof FILE_VERSION_HISTORY === 'undefined' ? '' : FILE_VERSION_HISTORY,
+    'Ai.gs': typeof FILE_VERSION_AI === 'undefined' ? '' : FILE_VERSION_AI,
+    'Invoice.gs': typeof FILE_VERSION_INVOICE === 'undefined' ? '' : FILE_VERSION_INVOICE,
+    'Verify.gs': typeof FILE_VERSION_VERIFY === 'undefined' ? '' : FILE_VERSION_VERIFY,
+    'Incoming.gs': typeof FILE_VERSION_INCOMING === 'undefined' ? '' : FILE_VERSION_INCOMING
+  };
+  return Object.keys(v).filter(function (k) { return v[k] !== CODE_VERSION; })
+    .map(function (k) { return k + (v[k] ? ' ' + v[k] : ' старий (або немає)'); });
 }
 
 function sendMail_(subject, body, attachments, section, extraRecipients, senderLabel, htmlBody) {

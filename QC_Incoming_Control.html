@@ -467,6 +467,7 @@ label.shot.add{cursor:pointer}
 .secs{color:var(--gold);font-weight:700;white-space:nowrap}
 .ai-box.ok .secs,.inv-status.ok .secs{color:inherit}
 .ai-done{color:var(--ink);font-weight:700;margin-bottom:4px}
+.hint.warn{color:var(--gold)}
 </style>
 </head>
 <body>
@@ -1653,6 +1654,8 @@ label.shot.add{cursor:pointer}
                     serverState = 'new'; noteVersion(r);
                     marking.forEach((ph, i) => { if (!ph.link && r.marking && r.marking[i]) ph.link = r.marking[i]; });
                     docs.forEach((ph, i) => { if (!ph.link && r.docs && r.docs[i]) ph.link = r.docs[i]; });
+                    // Фото вже на сервері, а ШІ впав (3.3.1+): наступна спроба піде з посиланнями
+                    if (r.aiError || !r.check) { p.check = Object.assign(emptyCheck(), { state: 'failed', sig: sig, error: r.aiError || 'порожня відповідь' }); return; }
                     p.check = Object.assign(emptyCheck(), { state: 'done', sig: sig, status: r.check.status, text: r.check.text, mismatches: r.check.mismatches || [],
                                                             extraction: r.extraction, secs: secsOf(startedAt) });
                     applyCheck(p, r.suggest || {});
@@ -1730,6 +1733,16 @@ label.shot.add{cursor:pointer}
             if (!mm.length && absent) out.marking = CP.marking.opts[0];   // лише «документ відсутній»
             if (mm.length && !out.marking && !out.docs) { out.marking = CP.marking.opts[1]; if (!absent) out.docs = CP.docs.opts[1]; }
             return out;
+        }
+
+        // Артикули в назві товару з довідника і в рядку накладної (числа від 5 цифр): є в обох і жодного
+        // спільного — мабуть, обрано не той товар (на тесті 3.3.0: Bonsai 62*154 замість Peri 87*154)
+        function articleCodes(text) { const out = []; (String(text || '').match(/\d{5,}/g) || []).forEach(c => { if (out.indexOf(c) === -1) out.push(c); }); return out; }
+        function articleMismatch(p) {
+            if (!p.line || !p.product) return null;
+            const a = articleCodes(p.product), b = articleCodes((p.line['назва'] || '') + ' ' + (p.line['код'] || ''));
+            if (!a.length || !b.length || a.some(c => b.indexOf(c) !== -1)) return null;
+            return { ours: a, inv: b };
         }
 
         // ==========================================================
@@ -1954,9 +1967,7 @@ label.shot.add{cursor:pointer}
             ['product', 'quantity', 'batch', 'prodDate', 'expDate'].forEach(f => tag(f, p.ai[f], p[f]));
             tag('marking', p.ai.marking, p.checks.marking); tag('docs', p.ai.docs, p.checks.docs);
             POS_CPS.forEach(name => segState(name, p.checks[name], el));
-            const ph = el.querySelector('[data-hint="product"]');
-            ph.textContent = !p.category ? 'Спершу категорія' : (p.ai.product && !isEdited(p.ai.product, p.product) ? 'Підібрав ШІ' + (p.matchConfidence ? ' (впевненість: ' + p.matchConfidence + ')' : '') + ' — перевірте'
-                : (p.lineIndex && S.matching === 'running' ? 'ШІ підбирає товар з довідника…' : (p.lineIndex && p.ai.product === null ? 'ШІ не знайшов такого товару в довіднику — оберіть вручну' : '')));
+            fillProductHint(p, el);
             const bh = el.querySelector('[data-hint="batch"]');
             bh.textContent = p.touched.batch ? '' : (p.category === 'raw' && p.batch ? 'наступний номер після останнього в журналі' : (p.category === 'packaging' ? 'дата приймання' : (p.category === 'label' ? (p.batch ? 'з маркування (ШІ)' : 'з маркування — після фото') : '')));
             el.querySelector('[data-hint="exp"]').textContent = p.expNote && !p.touched.expDate ? p.expNote : '';
@@ -1975,6 +1986,15 @@ label.shot.add{cursor:pointer}
             if (pk) pk.textContent = S.common.package && !p.touched.package && p.checks.package === S.common.package ? 'Позначено для всіх позицій' : '';
             fillAi(p);
         }
+        function fillProductHint(p, el) {
+            const ph = el && el.querySelector('[data-hint="product"]');
+            if (!ph) return;
+            const am = articleMismatch(p);
+            ph.classList.toggle('warn', !!am);
+            ph.textContent = am ? '⚠️ Артикул товару (' + am.ours.join(', ') + ') не збігається з накладною (' + am.inv.join(', ') + ') — перевірте, чи той товар'
+                : (!p.category ? 'Спершу категорія' : (p.ai.product && !isEdited(p.ai.product, p.product) ? 'Підібрав ШІ' + (p.matchConfidence ? ' (впевненість: ' + p.matchConfidence + ')' : '') + ' — перевірте'
+                : (p.lineIndex && S.matching === 'running' ? 'ШІ підбирає товар з довідника…' : (p.lineIndex && p.ai.product === null ? 'ШІ не знайшов такого товару в довіднику — оберіть вручну' : ''))));
+        }
         function fillAi(p) {
             const el = cardOf(p);
             const box = el && el.querySelector('[data-ai]');
@@ -1990,7 +2010,12 @@ label.shot.add{cursor:pointer}
                     : '';
                 html = head + esc(c.text) + (p.mBatch ? '<br><span class="muted">Партія виробника: <b>' + esc(p.mBatch) + '</b></span>' : '');
                 if (c.sig !== checkSig(p)) html += '<br><span class="muted">Фото змінено — перевіряю ще раз…</span>';
-            } else if (c.state === 'failed') { cls = 'warn'; html = '⏳ ШІ не відповів (' + esc(c.error) + '). Запис піде з «⏳», сервер звірить пізніше.'; }
+            } else if (c.state === 'failed') {
+                cls = 'warn';
+                html = /is not defined|не визначено/i.test(c.error)
+                    ? '⚠️ Сервер оновлено не повністю (' + esc(c.error) + '). Запис піде з «⏳»; повідомте адміністратора — у /exec видно, який файл не замінено.'
+                    : '⏳ ШІ не відповів (' + esc(c.error) + '). Запис піде з «⏳», сервер звірить пізніше.';
+            }
             else if (!p.marking.length) html = 'Сфотографуйте маркування і документ якості — ШІ звірить їх із накладною і заповнить дати.';
             box.className = 'ai-box' + (cls ? ' ' + cls : '');
             box.innerHTML = html;
@@ -2030,6 +2055,7 @@ label.shot.add{cursor:pointer}
                 segs.push({ tag: 'П' + n, cls: bad ? 'fail' : (done ? 'pass' : '') });
                 POS_CPS.forEach(c => { if (String(p.checks[c]).indexOf('❌') === 0) flags.push('П' + n + ' · ' + CP[c].label.split(' ')[0].toLowerCase() + ' ❌'); });
                 if (p.check.state === 'done' && p.check.status !== 'ok') flags.push('П' + n + ' · ШІ: ' + p.check.text.slice(0, 60));
+                if (articleMismatch(p)) flags.push('П' + n + ' · артикул ⚠️');
             });
             rail.innerHTML = segs.map(s => '<div class="seg' + (s.cls ? ' ' + s.cls : '') + '"><i>' + esc(s.tag) + '</i></div>').join('');
             const word = $('verdictWord'), meta = $('verdictMeta'), rim = $('gateRim'), send = $('mainSend');
@@ -2144,8 +2170,15 @@ label.shot.add{cursor:pointer}
             if (f === 'batch' || f === 'quantity' || f === 'prodDate' || f === 'expDate' || f === 'product') {
                 const tg = card.querySelector('[data-tag="' + f + '"]'); if (tg) tg.innerHTML = aiTag(p.ai[f], p[f]);
             }
-            if (f === 'product') scheduleCheck(p);
+            // ШІ не смикаємо на кожну літеру: лише коли назва — товар із довідника; інакше — коли поле закрито (change)
+            if (f === 'product') { fillProductHint(p, card); if (p.category && productSource(p.category).indexOf(p.product) !== -1) scheduleCheck(p); }
             renderGate(); saveState();
+        });
+        $('positions').addEventListener('change', e => {
+            const t = e.target;
+            if (!t.dataset || t.dataset.f !== 'product') return;
+            const card = t.closest('.pos'), p = card && posByKey(card.dataset.key);
+            if (p) { fillProductHint(p, card); scheduleCheck(p); renderGate(); }
         });
         ['inc-datetime', 'inc-supplier', 'inc-doc-num'].forEach(id => $(id).addEventListener('input', e => {
             const f = { 'inc-datetime': 'datetime', 'inc-supplier': 'supplier', 'inc-doc-num': 'docNum' }[id];
@@ -2269,6 +2302,7 @@ label.shot.add{cursor:pointer}
                     '<div>' + esc(CAT_NAME(p.category)) + ' · партія ' + esc(p.batch || '—') + ' · ' + esc(p.quantity || '—') + ' · вир. ' + esc(editValue('prodDate', p.prodDate) || '—') + ' · до ' + esc(editValue('expDate', p.expDate) || '—') + '</div>' +
                     '<div>' + POS_CPS.map(n => '<span' + mark(src.checks[n]) + '>' + esc(CP[n].label.split(' ')[0]) + ' ' + esc((src.checks[n] || '').slice(0, 2)) + '</span>').join(' · ') + '</div>' +
                     '<div' + mark(ai) + '>ШІ: ' + esc(ai) + '</div>' +
+                    (articleMismatch(src) ? '<div class="warn">⚠️ артикул товару не збігається з рядком накладної</div>' : '') +
                     (p.edits.length ? '<div class="edit">✏️ ' + esc(p.edits.map(e => e.field + ': «' + e.ai + '» → «' + e.now + '»').join('; ')) + '</div>' : '') + '</div>';
             });
             if (S.docsMode === 'common') h += '<div' + mark(S.common.docs) + '>📄 Документ якості — один на всі позиції: ' + esc(S.common.docs) + (S.commonDocs.length ? ' (' + S.commonDocs.length + ' стор.)' : '') + '</div>';

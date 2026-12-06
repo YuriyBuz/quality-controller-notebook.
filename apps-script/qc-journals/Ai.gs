@@ -16,6 +16,7 @@
 //  моделі на неї відповідають 400 (лист Google AI Studio від 07.10.2026).
 //  Замість thinking_budget — thinkingLevel.
 // =========================================================================
+const FILE_VERSION_AI = '3.3.1';   // версія цього файлу; /exec і selfTest() звіряють усі файли з CODE_VERSION
 
 const AI_ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta/models/';
 const AI_MODEL_PREFS = [
@@ -313,6 +314,22 @@ function fullIsoDate_(value) {
 }
 
 /** Партія виробника: без регістру, пробілів, дефісів і символу №. */
+/**
+ * Артикули й коди в назві: числа від 5 цифр («арт 21585/26759», «455090117», «26177л»).
+ * Розміри (87*154), обʼєми (1000мл) і наш 4-значний код товару сюди не потрапляють.
+ */
+function articleCodes_(text) {
+  const out = [];
+  (String(text || '').match(/\d{5,}/g) || []).forEach(function (c) { if (out.indexOf(c) === -1) out.push(c); });
+  return out;
+}
+/** Товар із довідника і рядок накладної: коди є в обох і жодного спільного → false; інакше true. */
+function sameArticle_(product, lineText) {
+  const a = articleCodes_(product), b = articleCodes_(lineText);
+  if (!a.length || !b.length) return true;
+  return a.some(function (c) { return b.indexOf(c) !== -1; });
+}
+
 function normBatch_(value) {
   return String(value || '').toUpperCase().replace(/[\s\-–—_№#\/]/g, '');
 }

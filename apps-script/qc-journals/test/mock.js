@@ -151,6 +151,7 @@ function makeEnv(opts) {
 
   for (const f of ['Util.gs', 'Auth.gs', 'Code.gs', 'Catalog.gs', 'History.gs', 'Ai.gs', 'Invoice.gs', 'Verify.gs', 'Incoming.gs']) {
     let src = fs.readFileSync(DIR + f, 'utf8');
+    if (opts.patchSrc && opts.patchSrc[f]) src = opts.patchSrc[f](src);     // імітувати старий/неповний файл проєкту
     if (f === 'Util.gs') {
       if (opts.sections) src = src.replace(/^const SECTIONS = \[.*\];$/m, 'const SECTIONS = ' + JSON.stringify(opts.sections) + ';');
       if (opts.serveHistory !== undefined) src = src.replace(/^const SERVE_HISTORY = .*;$/m, 'const SERVE_HISTORY = ' + opts.serveHistory + ';');
