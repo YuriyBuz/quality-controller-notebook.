@@ -17,7 +17,7 @@
 //
 //  Установка: один раз запустити installTriggers() з редактора Apps Script.
 // =========================================================================
-const FILE_VERSION_VERIFY = '3.3.2';   // версія цього файлу; /exec і selfTest() звіряють усі файли з CODE_VERSION
+const FILE_VERSION_VERIFY = '3.4.0';   // версія цього файлу; /exec і selfTest() звіряють усі файли з CODE_VERSION
 
 const VERIFY_EVERY_MIN = 5;
 const VERIFY_MAX_ROWS = 10;           // записів з ШІ за прохід; час стереже VERIFY_BUDGET_MS (приймання буває на 9+ позицій)
@@ -34,16 +34,21 @@ const COL = {   // назви колонок аркуша «Вхідний ко�
   invoicePhoto: 'Фото накладної', docsPhoto: 'Фото документа якості', markingPhoto: 'Фото маркування',
   invoiceId: 'ID накладної', invoiceCheck: 'Перевірка з накладною', verify: 'Звірка документів ШІ',
   aiBatch: 'Партія виробника (ШІ)', aiProd: 'Дата виробництва (ШІ)', aiExp: 'Придатний до (ШІ)',
-  acceptId: 'ID приймання', mail: 'Лист', category: 'Категорія'
+  acceptId: 'ID приймання', mail: 'Лист', category: 'Категорія', shelf: 'Залишок терміну'
 };
+
+const TRIGGER_HANDLERS = ['processIncomingQueue', 'remindPendingConditions', 'incomingMonthlyReport'];
 
 function installTriggers() {
   ScriptApp.getProjectTriggers().forEach(function (t) {
-    if (t.getHandlerFunction() === 'processIncomingQueue') ScriptApp.deleteTrigger(t);
+    if (TRIGGER_HANDLERS.indexOf(t.getHandlerFunction()) !== -1) ScriptApp.deleteTrigger(t);
   });
   ScriptApp.newTrigger('processIncomingQueue').timeBased().everyMinutes(VERIFY_EVERY_MIN).create();
-  Logger.log('Тригер processIncomingQueue кожні %s хв встановлено', VERIFY_EVERY_MIN);
-  logEvent_('info', 'verify.triggerInstalled', { details: 'кожні ' + VERIFY_EVERY_MIN + ' хв' });
+  // нагадування про умовно прийняте — щодня о 8-й; звіт — 1-го числа о 7-й (за поясом проєкту, Київ)
+  ScriptApp.newTrigger('remindPendingConditions').timeBased().everyDays(1).atHour(8).create();
+  ScriptApp.newTrigger('incomingMonthlyReport').timeBased().onMonthDay(1).atHour(7).create();
+  Logger.log('Тригери: processIncomingQueue кожні %s хв, remindPendingConditions щодня о 8, incomingMonthlyReport 1-го о 7', VERIFY_EVERY_MIN);
+  logEvent_('info', 'verify.triggerInstalled', { details: 'черга кожні ' + VERIFY_EVERY_MIN + ' хв; нагадування щодня; звіт щомісяця' });
 }
 
 function splitLinks_(value) {
@@ -73,8 +78,8 @@ function rowNeeds_(row, c) {
   return (needs.invoice || needs.check || needs.docs) ? needs : null;
 }
 
-function readIncomingTail_() {
-  const sheet = dataSpreadsheet_().getSheetByName(INCOMING_SHEET);
+function readIncomingTail_(sheetName) {
+  const sheet = dataSpreadsheet_().getSheetByName(sheetName || INCOMING_SHEET);
   if (!sheet || sheet.getLastRow() < 2) return null;
   const lastCol = sheet.getLastColumn();
   const headers = sheet.getRange(1, 1, 1, lastCol).getValues()[0].map(function (h) { return String(h).trim(); });
@@ -86,7 +91,7 @@ function readIncomingTail_() {
   const values = sheet.getRange(first, 1, last - first + 1, lastCol).getValues();
   const h = {};
   headers.forEach(function (name, i) { if (name && h[name] === undefined) h[name] = i; });
-  return { sheet: sheet, c: c, h: h, first: first, values: values };
+  return { sheet: sheet, c: c, h: h, first: first, values: values, test: sheetName === INCOMING_TEST_SHEET };
 }
 
 function processIncomingQueue() {
@@ -96,20 +101,23 @@ function processIncomingQueue() {
   props.setProperty('QUEUE_BUSY_UNTIL', String(Date.now() + QUEUE_BUSY_MS));
   const started = Date.now();
   try {
-    const t = readIncomingTail_();
-    if (!t) return;
-    // Без ключа ШІ звірку не чіпаємо (записи чекають з «⏳», спроби не витрачаються)
-    if (aiEnabled_()) {
-      let done = 0;
-      for (let i = t.values.length - 1; i >= 0 && done < VERIFY_MAX_ROWS; i--) {
-        if (Date.now() - started > VERIFY_BUDGET_MS) break;
-        const needs = rowNeeds_(t.values[i], t.c);
-        if (!needs) continue;
-        processIncomingRow_(t, i, needs);
-        done++;
+    let done = 0;
+    // робочий журнал і тестовий аркуш (3.4.0) — однаково
+    [INCOMING_SHEET, INCOMING_TEST_SHEET].forEach(function (name) {
+      const t = readIncomingTail_(name);
+      if (!t) return;
+      // Без ключа ШІ звірку не чіпаємо (записи чекають з «⏳», спроби не витрачаються)
+      if (aiEnabled_()) {
+        for (let i = t.values.length - 1; i >= 0 && done < VERIFY_MAX_ROWS; i--) {
+          if (Date.now() - started > VERIFY_BUDGET_MS) break;
+          const needs = rowNeeds_(t.values[i], t.c);
+          if (!needs) continue;
+          processIncomingRow_(t, i, needs);
+          done++;
+        }
       }
-    }
-    sendDeferredMails_(t);
+      sendDeferredMails_(t);
+    });
   } finally {
     props.deleteProperty('QUEUE_BUSY_UNTIL');
   }
@@ -118,7 +126,15 @@ function processIncomingQueue() {
 /** Пише клітинку і в аркуш, і в прочитаний масив — щоб далі в проході бачити нове значення. */
 function setCellT_(t, i, colIdx, value) {
   if (colIdx < 0) return;
-  t.sheet.getRange(t.first + i, colIdx + 1).setValue(sheetText_(value));
+  // Номер рядка звіряємо за recordId: аркуш могли відсортувати чи вставити рядок, поки працював ШІ —
+  // тоді результат ліг би в чужий рядок
+  const rid = t.c.recordId >= 0 ? t.values[i][t.c.recordId] : '';
+  const row = rowByValue_(t.sheet, t.c.recordId + 1, rid, t.first + i);
+  if (!row) {
+    logEvent_('error', 'verify.rowLost', { section: 'incoming', details: 'рядок ' + rid + ' не знайдено — «' + String(value).slice(0, 60) + '» не записано' });
+    return;
+  }
+  t.sheet.getRange(row, colIdx + 1).setValue(sheetText_(value));
   t.values[i][colIdx] = value;
 }
 
@@ -219,6 +235,11 @@ function processIncomingRow_(t, i, needs) {
     }
     setCellT_(t, i, c.aiProd, r.prodDate || '');
     setCellT_(t, i, c.aiExp, r.expDate || '');
+    // залишок терміну: з полів позиції, а якщо їх не заповнили — з дат, які прочитав ШІ
+    if (c.shelf >= 0 && !String(row[c.shelf] || '').trim()) {
+      const left = shelfLeft_(cellIso_(row[c.prodDate]) || r.prodIso, cellIso_(row[c.expDate]) || r.expIso, cellIso_(row[1]));
+      if (left) setCellT_(t, i, c.shelf, left);
+    }
     logEvent_('info', r.status === 'ok' && !docsAbsent ? 'verify.ok' : 'verify.mismatch', { actor: who, section: 'incoming', details: ref + ': ' + text + ' · ' + ai.model });
   } catch (e) {
     const n = attemptOf_(aa) + 1;
@@ -258,7 +279,7 @@ function sendDeferredMails_(t) {
     if (pending && aiOn && ageMin < ACCEPT_MAIL_MAX_WAIT_MIN) return;      // ще чекаємо ШІ
     let sent = false;
     try {
-      sent = sendAcceptanceMail_(acceptanceViewFromRows_(idx.map(function (i) { return t.values[i]; }), t.h, meta));
+      sent = sendAcceptanceMail_(acceptanceViewFromRows_(idx.map(function (i) { return t.values[i]; }), t.h, meta, t.test));
     } catch (e) {
       logEvent_('error', 'mail.acceptanceFailed', { section: 'incoming', details: 'ID ' + id + ': ' + e });
     }

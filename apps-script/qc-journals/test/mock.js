@@ -90,6 +90,7 @@ class Sheet {
   getLastColumn() { return this.rows.reduce((m, r) => Math.max(m, r.length), 0); }
   getRange(r, c, nr, nc) { return new Range(this, r, c, nr === undefined ? 1 : nr, nc === undefined ? 1 : nc); }
   appendRow(arr) { this.rows.push(arr.slice()); this.maxColumns = Math.max(this.maxColumns, arr.length); return this; }
+  deleteRow(r) { this.rows.splice(r - 1, 1); return this; }
   setFrozenRows() { return this; }
 }
 class Book {
@@ -121,6 +122,38 @@ function makeEnv(opts) {
     driveQueries: [],
   };
   const toBytes = v => Array.isArray(v) ? Buffer.from(v.map(b => b & 0xff)) : Buffer.from(String(v), 'utf8');
+  // ---------- сховище фото на Drive власника ----------
+  if (opts.store) state.store = { url: 'https://store.test/exec', secret: 'store-secret', files: [], fail: false, calls: [] };
+  const storeFetch = d => {
+    const st = state.store;
+    st.calls.push(d.action);
+    const reply = (code, o) => ({ getResponseCode: () => code, getContentText: () => JSON.stringify(o) });
+    if (st.fail) return reply(500, { ok: false, error: 'сервіс недоступний' });
+    if (d.secret !== st.secret) return reply(200, { ok: false, error: 'AUTH' });
+    if (d.action === 'ping') return reply(200, { ok: true, version: '1.0.0', root: 'https://drive.google.com/drive/folders/qc-photo' });
+    if (d.action === 'save') return reply(200, { ok: true, files: (d.files || []).map(f => {
+      const n = st.files.push({ folder: d.folder, name: f.name, type: f.mime, bytes: Array.from(Buffer.from(f.data, 'base64')), created: Date.now(), trashed: false });
+      const id = 'store_' + String(n).padStart(12, '0');   // справжні id довгі: /d/<id> шукається від 10 символів
+      if (!st.unreadable) state.driveFiles[id] = { name: f.name, type: f.mime, bytes: st.files[n - 1].bytes };   // unreadable — теку не поділили з акаунтом
+      return { id, url: 'https://drive.google.com/file/d/' + id + '/view' };
+    }) });
+    if (d.action === 'trash') { let k = 0; (d.ids || []).forEach(id => { const m = String(id).match(/^store_(\d+)$/); if (m && st.files[Number(m[1]) - 1]) { st.files[m[1] - 1].trashed = true; k++; } }); return reply(200, { ok: true, trashed: k }); }
+    if (d.action === 'cleanup') {
+      const keep = new Set(d.keep || []), re = new RegExp(d.pattern);
+      let found = 0, kept = 0, fresh = 0, bytes = 0;
+      st.files.forEach((f, i) => {
+        const id = 'store_' + String(i + 1).padStart(12, '0');
+        if (f.trashed || f.folder !== d.folder || !re.test(f.name)) return;
+        if (keep.has(id)) { kept++; return; }
+        if (f.created < d.since) return;
+        if (f.created > d.upTo) { fresh++; return; }
+        found++; bytes += f.bytes.length;
+        if (!d.dryRun) f.trashed = true;
+      });
+      return reply(200, { ok: true, found, kept, fresh, bytes });
+    }
+    return reply(200, { ok: false, error: 'UNKNOWN_ACTION' });
+  };
   // пояс таблиці (у «QC Data 2.0» — Etc/GMT) і чи перетворювати текст-дати на Date, як Google Таблиці
   Object.values(books || {}).forEach(b => {
     b.tz = opts.sheetTz || 'Europe/Kyiv'; b.parseDates = !!opts.sheetDates;
@@ -129,7 +162,12 @@ function makeEnv(opts) {
 
   const sandbox = {
     console: { log: () => {}, error: (m) => state.logs.push('console.error: ' + m), warn: () => {} },
-    Logger: { log: function () { state.logs.push(Array.from(arguments).join(' ')); } },
+    Logger: { log: function () {
+      // як справжній Logger.log(format, values...): %s підставляються по черзі
+      const a = Array.from(arguments);
+      if (a.length > 1 && typeof a[0] === 'string' && a[0].indexOf('%s') !== -1) { let i = 1; state.logs.push(a[0].replace(/%s/g, () => i < a.length ? String(a[i++]) : '%s')); }
+      else state.logs.push(a.join(' '));
+    } },
     Utilities: {
       formatDate: (d, tz, fmt) => formatIn(d, tz, String(fmt).replace(/'T'/g, 'T')),
       parseDate: (str, tz, fmt) => {
@@ -161,6 +199,8 @@ function makeEnv(opts) {
       deleteProperty: k => { state.props.delete(k); },
     }) },
     UrlFetchApp: { fetch: (url, params) => {
+      // сховище фото «QC Фото» (apps-script/photo-store), якщо тест його ввімкнув
+      if (state.store && url === state.store.url) return storeFetch(JSON.parse(params.payload));
       state.fetchCalls.push({ url, params, body: params && params.payload ? JSON.parse(params.payload) : null });
       if (!state.ai) throw new Error('UrlFetchApp: у тесті не задано відповідь ШІ (opts.ai)');
       const r = state.ai(url, params, state.fetchCalls.length);
@@ -172,7 +212,15 @@ function makeEnv(opts) {
     ScriptApp: {
       getProjectTriggers: () => state.triggers.slice(),
       deleteTrigger: t => { state.triggers = state.triggers.filter(x => x !== t); },
-      newTrigger: fn => ({ timeBased: () => ({ everyMinutes: n => ({ create: () => { const t = { getHandlerFunction: () => fn, minutes: n }; state.triggers.push(t); return t; } }) }) }),
+      newTrigger: fn => {
+        const spec = { getHandlerFunction: () => fn };
+        const b = {
+          timeBased: () => b, everyMinutes: n => { spec.minutes = n; return b; }, everyDays: n => { spec.days = n; return b; },
+          atHour: h => { spec.hour = h; return b; }, onMonthDay: d => { spec.monthDay = d; return b; },
+          create: () => { state.triggers.push(spec); return spec; }
+        };
+        return b;
+      },
     },
     LockService: { getScriptLock: () => ({ tryLock: () => state.lockOk, releaseLock: () => {} }) },
     MailApp: { getRemainingDailyQuota: () => state.quota, sendEmail: p => { state.sent.push(p); state.quota -= p.to.split(',').length; } },

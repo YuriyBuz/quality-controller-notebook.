@@ -9,7 +9,7 @@
 //  і import_data.html читають їх за номером. Нові колонки (recordId,
 //  emp_id) дописуються В КІНЕЦЬ і створюються самі при першому запису.
 // =========================================================================
-const FILE_VERSION_CODE = '3.3.2';   // версія цього файлу; /exec і selfTest() звіряють усі файли з CODE_VERSION
+const FILE_VERSION_CODE = '3.4.0';   // версія цього файлу; /exec і selfTest() звіряють усі файли з CODE_VERSION
 
 // -------------------------------------------------------------------------
 //  ТОЧКИ ВХОДУ
@@ -87,6 +87,15 @@ function doPost(e) {
       const session = requirePermission_(data, 'writeJournal');
       return json(handleCheckPosition_(data, session));
     }
+    // Умовне приймання (3.4.0): що чекає документа, і закрити умову, коли його надали
+    if (data.action === 'listPending') {
+      requireSession_(data);
+      return json(handleListPending_(data));
+    }
+    if (data.action === 'fulfillCondition') {
+      const session = requirePermission_(data, 'writeJournal');
+      return json(handleFulfillCondition_(data, session));
+    }
 
     return json(writeJournal_(data));
 
@@ -150,10 +159,13 @@ function journals_() {
       //   «ID приймання» — спільний для всіх позицій однієї накладної
       //   «Правки контролера» — «поле: ШІ «було» → «стало»»
       //   «Лист» — ✅ надіслано / ⏳ після звірки ШІ (один лист на приймання)
+      //   «Рішення» — ✅ Прийнято / ⚠️ Прийнято умовно / ❌ Повернення (3.4.0)
+      //   «Умова», «Термін умови», «Умову закрито» — що чекаємо після умовного приймання і коли/ким закрито
+      //   «Залишок терміну» — частка терміну придатності, що лишилась на день приймання
       // A–T не чіпаються. Запис робить writeIncoming_ (Incoming.gs): рядок на позицію.
       extra: ['Фото накладної', 'Фото документа якості', 'Фото маркування', 'Фото контрольних точок', 'ID накладної',
               'Перевірка з накладною', 'Звірка документів ШІ', 'Партія виробника (ШІ)', 'Дата виробництва (ШІ)', 'Придатний до (ШІ)',
-              'ID приймання', 'Правки контролера', 'Лист']
+              'ID приймання', 'Правки контролера', 'Лист', 'Рішення', 'Умова', 'Термін умови', 'Умову закрито', 'Залишок терміну']
     },
 
     checklist: {
@@ -470,6 +482,21 @@ function ensureColumn_(sheet, name) {
 function selfTest() {
   Logger.log('Версія: %s', CODE_VERSION);
   Logger.log(filesLine_());
+  if (!photoStore_()) {
+    Logger.log('Сховище фото: не налаштовано — фото в теках цього акаунта (PHOTO_STORE_URL / PHOTO_STORE_SECRET)');
+  } else {
+    try {
+      const ping = photoStoreCall_({ action: 'ping' });
+      const saved = photoStoreCall_({ action: 'save', folder: 'Інше', files: [{ name: 'qc_selftest.txt', mime: 'text/plain', data: Utilities.base64Encode('selfTest ' + now_()) }] });
+      const id = saved.files[0].id;
+      let readable = '✓';
+      try { DriveApp.getFileById(id).getBlob(); } catch (e) { readable = '✗ акаунт не бачить файл — поділіться текою «QC Фото» з ним'; }
+      photoStoreCall_({ action: 'trash', ids: [id] });
+      Logger.log('Сховище фото: ✓ v%s, %s · читання фото цим акаунтом: %s', ping.version, ping.root, readable);
+    } catch (e) {
+      Logger.log('Сховище фото: ✗ %s — фото підуть у теки цього акаунта', e.message);
+    }
+  }
   Logger.log('Виконується від: %s', Session.getEffectiveUser().getEmail());
   Logger.log('Розділи цього розгортання: %s', SECTIONS.join(', '));
   Logger.log('Обслуговує історію: %s', SERVE_HISTORY ? 'так' : 'ні');

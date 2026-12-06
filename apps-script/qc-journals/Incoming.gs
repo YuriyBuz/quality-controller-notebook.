@@ -11,9 +11,11 @@
 //  Якщо на пристрої ШІ не встиг (офлайн, збій), рядки лягають з «⏳», черга
 //  (Verify.gs) довершує звірку, і тоді ж іде той самий один лист.
 // =========================================================================
-const FILE_VERSION_INCOMING = '3.3.2';   // версія цього файлу; /exec і selfTest() звіряють усі файли з CODE_VERSION
+const FILE_VERSION_INCOMING = '3.4.0';   // версія цього файлу; /exec і selfTest() звіряють усі файли з CODE_VERSION
 
 const INCOMING_SHEET = 'Вхідний контроль';
+const INCOMING_TEST_SHEET = 'Вхідний контроль ТЕСТ';  // тестові приймання — окремо від журналу (3.4.0)
+const DECISIONS = { accepted: '✅ Прийнято', conditional: '⚠️ Прийнято умовно', returned: '❌ Повернення' };
 const ACCEPT_MAIL_MAX_WAIT_MIN = 90;              // довше лист не чекає черги ШІ
 const ACCEPT_MAIL_GIVE_UP_MIN = 24 * 60;          // лист, що не йде добу (квота, адреси), — «❌ не надіслано»
 const MAIL_RETRY_MARK = '⏳ повтор листа: не надіслано';
@@ -154,7 +156,7 @@ function normalizeIncoming_(d) {
   const id = str2_(d.acceptanceId || d.recordId) || Utilities.getUuid();
   const header = { time: str2_(d.time), supplier: str2_(d.supplier), docNum: str2_(d.docNum) };
   const common = {
-    id: id, header: header, files: normalizeFiles_(d), invoiceId: str2_(d.invoiceId),
+    id: id, header: header, files: normalizeFiles_(d), invoiceId: str2_(d.invoiceId), test: d.test === true,
     invoicePhotoLink: str2_(d.invoicePhotoLink), invoicePhoto: d.invoicePhoto && d.invoicePhoto.data ? d.invoicePhoto : null
   };
   if (Array.isArray(d.positions)) {
@@ -172,7 +174,8 @@ function normalizeIncoming_(d) {
         checkPackage: str2_(p.checkPackage), checkMarking: str2_(p.checkMarking), checkDocs: str2_(p.checkDocs), checkOrganoleptic: str2_(p.checkOrganoleptic),
         comment: str2_(p.comment), docsAbsent: !!p.docsAbsent || (str2_(p.checkDocs).indexOf('❌') !== -1 && !docs.length && !docsCommon),
         marking: arr_(p.marking), docs: docs, docsCommon: docsCommon, cp: { package: arr_(cp.package), organoleptic: arr_(cp.organoleptic) },
-        extraction: p.extraction && typeof p.extraction === 'object' ? p.extraction : null, edits: arr_(p.edits)
+        extraction: p.extraction && typeof p.extraction === 'object' ? p.extraction : null, edits: arr_(p.edits),
+        decision: DECISIONS[str2_(p.decision)] ? str2_(p.decision) : '', condition: str2_(p.condition), conditionDue: str2_(p.conditionDue)
       };
     });
     return Object.assign(common, {
@@ -211,13 +214,9 @@ function positionInvoiceCheck_(acc, p, inv, line) {
   if (p.legacyInvoiceCheck) return formatInvoiceCheck_(p.legacyInvoiceCheck);
   if (!inv) return acc.invoiceId ? '⏳ не виконана (накладну ' + acc.invoiceId + ' не знайдено)' : '⏳ не виконана (накладну не розпізнано)';
   if (!p.lineIndex || !line) return '⚠️ позиції немає в накладній (додано вручну)';
+  // Постачальника і № документа не звіряємо: їх заповнює ШІ з тієї самої накладної, тож звірка ходила б по колу,
+  // а зміни контролера й так пише «Правки контролера». Важить фактична кількість і чи той це товар (артикул).
   const mm = [];
-  if (acc.header.supplier && inv['постачальник'] && !sameSupplier_(acc.header.supplier, inv['постачальник'])) {
-    mm.push({ field: 'Постачальник', entered: acc.header.supplier, invoice: inv['постачальник'] });
-  }
-  if (acc.header.docNum && (inv['номер'] || inv['номер_ттн']) && !(sameDocNum_(acc.header.docNum, inv['номер']) || sameDocNum_(acc.header.docNum, inv['номер_ттн']))) {
-    mm.push({ field: '№ Документа', entered: acc.header.docNum, invoice: inv['номер'] || inv['номер_ттн'] });
-  }
   const lineText = (line['назва'] || '') + ' ' + (line['код_артикул'] || '');
   if (p.product && !sameArticle_(p.product, lineText)) {
     mm.push({ field: 'Артикул товару', entered: articleCodes_(p.product).join(', '), invoice: articleCodes_(lineText).join(', ') });
@@ -264,12 +263,13 @@ function writeIncoming_(data, session) {
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(30000)) throw fail_('BUSY', 'Сервер зайнятий іншим записом. Спробуйте ще раз.');
 
-  let view = null, pending = false, rows = [], meta = null, sheet = null, mailCol = 0;
+  let view = null, pending = false, rows = [], meta = null, sheet = null, mailCol = 0, colRid = 0;
   const rowNums = [];
   try {
     const book = dataSpreadsheet_();
-    sheet = ensureSheet_(book, config.sheet, config.headers);
+    sheet = ensureSheet_(book, acc.test ? INCOMING_TEST_SHEET : config.sheet, config.headers);
     const colRecordId = ensureColumn_(sheet, 'recordId');
+    colRid = colRecordId;
     const colEmpId = ensureColumn_(sheet, 'emp_id');
     const cols = {};
     config.extra.forEach(function (name) { cols[name] = ensureColumn_(sheet, name); });
@@ -317,6 +317,10 @@ function writeIncoming_(data, session) {
       put('Перевірка з накладною', z); put('Звірка документів ШІ', docsRes.text);
       put('Партія виробника (ШІ)', docsRes.batch); put('Дата виробництва (ШІ)', docsRes.prod); put('Придатний до (ШІ)', docsRes.exp);
       put('ID приймання', acc.id); put('Правки контролера', edits);
+      put('Рішення', p.decision ? DECISIONS[p.decision] : '');
+      put('Умова', p.decision === 'conditional' ? (p.condition || 'очікується документ якості') : '');
+      put('Термін умови', p.decision === 'conditional' && p.conditionDue ? humanDate_(p.conditionDue) : '');
+      put('Залишок терміну', shelfLeft_(p.prodDate, p.expDate, acc.header.time));
       if (aiOn && rowPending_(docsRes.text, z, !!(inv || acc.invoiceId || invoiceLink))) pending = true;
       return row;
     });
@@ -333,10 +337,10 @@ function writeIncoming_(data, session) {
     if (pending) {
       try { PropertiesService.getScriptProperties().setProperty('acc_' + acc.id, JSON.stringify(meta).slice(0, 8500)); } catch (e) { /* лист піде без списку виключених рядків */ }
     } else {
-      view = acceptanceViewFromRows_(rows, headerIndex_(sheet), meta);
+      view = acceptanceViewFromRows_(rows, headerIndex_(sheet), meta, acc.test);
     }
     logEvent_('info', 'write.ok', { actor: session.name, device: data.deviceId, section: 'incoming',
-      details: 'позицій: ' + rows.length + ', лист: ' + (pending ? 'після звірки ШІ' : 'надіслано') + ', ID ' + acc.id });
+      details: (acc.test ? 'ТЕСТ · ' : '') + 'позицій: ' + rows.length + ', лист: ' + (pending ? 'після звірки ШІ' : 'надіслано') + ', ID ' + acc.id });
   } finally {
     lock.releaseLock();
   }
@@ -349,7 +353,10 @@ function writeIncoming_(data, session) {
       // Записи вже в таблиці; лист не пішов (квота, адреси, збій) — колонка «Лист» не бреше, а черга повторить
       mail = 'retry';
       try { PropertiesService.getScriptProperties().setProperty('acc_' + acc.id, JSON.stringify(meta).slice(0, 8500)); } catch (e) { /* без списку виключених */ }
-      if (mailCol) rowNums.forEach(function (r) { sheet.getRange(r, mailCol).setValue(sheetText_(MAIL_RETRY_MARK)); });
+      if (mailCol) rowNums.forEach(function (r, k) {
+        const row = rowByValue_(sheet, colRid, acc.rowIds[k], r);           // аркуш могли зсунути, поки йшов лист
+        if (row) sheet.getRange(row, mailCol).setValue(sheetText_(MAIL_RETRY_MARK));
+      });
     }
   }
   return { result: 'success', section: 'incoming', employee: session.journalName, rows: rows.length, mail: mail };
@@ -370,7 +377,7 @@ function humanDate_(v) {
   return m ? m[3] + '.' + m[2] + '.' + m[1] : s;
 }
 
-function acceptanceViewFromRows_(rows, h, meta) {
+function acceptanceViewFromRows_(rows, h, meta, test) {
   const g = function (r, name) { const i = h[name]; return i === undefined ? '' : cellStr_(r[i]).trim(); };
   const first = rows[0];
   const invId = g(first, 'ID накладної');
@@ -379,7 +386,7 @@ function acceptanceViewFromRows_(rows, h, meta) {
   return {
     id: g(first, 'ID приймання') || g(first, 'recordId'), time: g(first, 'Час'), controller: g(first, 'Контролер'),
     supplier: g(first, 'Постачальник'), docNum: g(first, '№ Документа'), transport: g(first, 'Транспорт'),
-    invoice: inv, invoiceLink: g(first, 'Фото накладної'), galleryLinks: splitLinks_(g(first, 'Фото')), meta: meta || {},
+    invoice: inv, invoiceLink: g(first, 'Фото накладної'), galleryLinks: splitLinks_(g(first, 'Фото')), meta: meta || {}, test: !!test,
     positions: rows.map(function (r, i) {
       return {
         n: i + 1, product: g(r, 'Товар'), category: g(r, 'Категорія'), batch: g(r, 'Партія'), quantity: g(r, 'Кількість'),
@@ -388,7 +395,8 @@ function acceptanceViewFromRows_(rows, h, meta) {
         comment: g(r, 'Коментар'), invoiceCheck: g(r, 'Перевірка з накладною'), verify: g(r, 'Звірка документів ШІ'),
         mBatch: g(r, 'Партія виробника (ШІ)'), mProd: g(r, 'Дата виробництва (ШІ)'), mExp: g(r, 'Придатний до (ШІ)'),
         edits: g(r, 'Правки контролера'), docsLinks: splitLinks_(g(r, 'Фото документа якості')),
-        markingLinks: splitLinks_(g(r, 'Фото маркування')), cpLinks: g(r, 'Фото контрольних точок').match(/https?:\/\/[^\s;,]+/g) || []
+        markingLinks: splitLinks_(g(r, 'Фото маркування')), cpLinks: g(r, 'Фото контрольних точок').match(/https?:\/\/[^\s;,]+/g) || [],
+        decision: g(r, 'Рішення'), condition: g(r, 'Умова'), conditionDue: g(r, 'Термін умови'), shelf: g(r, 'Залишок терміну')
       };
     })
   };
@@ -397,7 +405,8 @@ function acceptanceViewFromRows_(rows, h, meta) {
 function acceptanceAttention_(v) {
   if (/❌/.test(v.transport)) return true;
   return v.positions.some(function (p) {
-    return /❌/.test(p.package + p.marking + p.docs + p.organoleptic) || /^(❌|⚠️)/.test(p.verify) || /^⚠️/.test(p.invoiceCheck);
+    return /❌/.test(p.package + p.marking + p.docs + p.organoleptic) || /^(❌|⚠️)/.test(p.verify) || /^⚠️/.test(p.invoiceCheck) ||
+      /^(❌|⚠️)/.test(p.decision || '') || /^(❌|⚠️)/.test(p.shelf || '');
   });
 }
 
@@ -412,11 +421,11 @@ function sendAcceptanceMail_(v) {
   const docDate = inv && inv['дата'] ? ' від ' + inv['дата'] : '';
   const attention = acceptanceAttention_(v);
   const commonDoc = acceptanceCommonDoc_(v);
-  const subject = (attention ? '⚠️ УВАГА! ' : '') + 'QC Приймання: ' + (v.supplier || '—') + ', № ' + (v.docNum || '—') + docDate +
+  const subject = (v.test ? '[ТЕСТ] ' : '') + (attention ? '⚠️ УВАГА! ' : '') + 'QC Приймання: ' + (v.supplier || '—') + ', № ' + (v.docNum || '—') + docDate +
     ' · ' + v.positions.length + ' ' + (v.positions.length === 1 ? 'позиція' : (v.positions.length < 5 ? 'позиції' : 'позицій'));
 
   // --- текст ---
-  let text = 'ПРИЙМАННЯ: вхідний контроль\n';
+  let text = (v.test ? 'ТЕСТОВЕ ПРИЙМАННЯ — записано в аркуш «' + INCOMING_TEST_SHEET + '», не в журнал\n\n' : '') + 'ПРИЙМАННЯ: вхідний контроль\n';
   text += 'Дата приймання: ' + (v.time || '—') + ' · Контролер: ' + (v.controller || '—') + '\n';
   text += 'Постачальник: ' + (v.supplier || '—') + (inv && inv['постачальник'] ? ' (у накладній: ' + inv['постачальник'] + (inv['єдрпоу_постачальника'] ? ', ЄДРПОУ ' + inv['єдрпоу_постачальника'] : '') + ')' : '') + '\n';
   text += 'Документ: № ' + (v.docNum || '—') + docDate + (inv && inv['тип_документа'] ? ' (' + inv['тип_документа'] + ')' : '') + '\n';
@@ -427,6 +436,8 @@ function sendAcceptanceMail_(v) {
     text += p.n + '. ' + (p.product || '—') + '\n';
     text += '   ' + (CATEGORY_LABELS[p.category] || p.category || '') + ' · Партія: ' + (p.batch || '—') + ' · Кількість: ' + (p.quantity || '—') + '\n';
     text += '   Вироблено: ' + (p.prodDate || '—') + ' · Придатний до: ' + (p.expDate || '—') + ' · Партія виробника: ' + (p.mBatch || '—') + '\n';
+    if (p.shelf) text += '   Залишок терміну придатності: ' + p.shelf + '\n';
+    if (p.decision) text += '   Рішення: ' + p.decision + (p.condition ? ' — ' + p.condition + (p.conditionDue ? ' (до ' + p.conditionDue + ')' : '') : '') + '\n';
     text += '   Пакування: ' + (p.package || '—') + ' · Маркування: ' + (p.marking || '—') + ' · Документи: ' + (p.docs || '—') + ' · Органолептика: ' + (p.organoleptic || '—') + '\n';
     text += '   Звірка документів ШІ: ' + (p.verify || '—') + '\n';
     text += '   Перевірка з накладною: ' + (p.invoiceCheck || '—') + '\n';
@@ -472,10 +483,12 @@ function sendAcceptanceMail_(v) {
    ['ЄДРПОУ постачальника', inv && inv['єдрпоу_постачальника']], ['Транспорт', v.transport]].concat(commonDoc ? [['Документ якості', 'один на всі позиції']] : []).concat([['Позицій', String(v.positions.length)]])
     .forEach(function (r) { html += '<tr><td style="color:#64748b;padding-right:12px">' + esc_(r[0]) + '</td><td style="' + mark(r[1] || '').slice(1) + '"><b>' + esc_(r[1] || '—') + '</b></td></tr>'; });
   html += '</table><table style="border-collapse:collapse;font-size:13px"><tr>' +
-    ['№', 'Товар', 'Партія', 'Кількість', 'Вироблено / придатний до', 'Партія виробника', 'Контрольні точки', 'Звірка документів ШІ', 'Перевірка з накладною', 'Правки контролера', 'Коментар'].map(th).join('') + '</tr>';
+    ['№', 'Товар', 'Рішення', 'Партія', 'Кількість', 'Вироблено / придатний до', 'Партія виробника', 'Контрольні точки', 'Звірка документів ШІ', 'Перевірка з накладною', 'Правки контролера', 'Коментар'].map(th).join('') + '</tr>';
   v.positions.forEach(function (p) {
     const cps = 'Пакування: ' + (p.package || '—') + '\nМаркування: ' + (p.marking || '—') + '\nДокументи: ' + (p.docs || '—') + '\nОрганолептика: ' + (p.organoleptic || '—');
-    html += '<tr>' + td(String(p.n)) + td(p.product) + td(p.batch) + td(p.quantity) + td((p.prodDate || '—') + ' / ' + (p.expDate || '—')) + td(p.mBatch) +
+    const dec = (p.decision || '—') + (p.condition ? '\n' + p.condition + (p.conditionDue ? ' до ' + p.conditionDue : '') : '');
+    html += '<tr>' + td(String(p.n)) + td(p.product) + td(dec, mark(dec) + ';white-space:pre-line') + td(p.batch) + td(p.quantity) +
+      td((p.prodDate || '—') + ' / ' + (p.expDate || '—') + (p.shelf ? '\nзалишок: ' + p.shelf : ''), mark(p.shelf || '') + ';white-space:pre-line') + td(p.mBatch) +
       td(cps, mark(cps) + ';white-space:pre-line') + td(p.verify, mark(p.verify)) + td(p.invoiceCheck, mark(p.invoiceCheck)) + td(p.edits, p.edits ? ';color:#1d4ed8' : '') + td(p.comment) + '</tr>';
   });
   html += '</table>';
@@ -489,6 +502,306 @@ function sendAcceptanceMail_(v) {
   html += '<p style="color:#64748b;font-size:12px">ID приймання ' + esc_(v.id || '—') + (inv ? ' · ID накладної ' + esc_(inv.id) : '') + '</p></div>';
 
   return sendMail_(subject, text, blobs, 'incoming', '', 'Вхідний контроль', html);
+}
+
+// =========================================================================
+//  ЗАЛИШОК ТЕРМІНУ ПРИДАТНОСТІ (3.4.0)
+//  Частка терміну, що лишилась на день приймання: (придатний до − сьогодні) /
+//  (придатний до − вироблено). Пороги 2/3, 1/2, 1/3 — як домовились.
+// =========================================================================
+function isoUtc_(iso, endOfMonth) {
+  const m = String(iso || '').match(/^(\d{4})-(\d{2})(?:-(\d{2}))?$/);
+  if (!m) return null;
+  if (m[3]) return Date.UTC(+m[1], +m[2] - 1, +m[3]);
+  return endOfMonth ? Date.UTC(+m[1], +m[2], 0) : Date.UTC(+m[1], +m[2] - 1, 1);
+}
+/** prod, exp — дати в будь-якому вигляді (normDate_); onDay — день приймання (текст «06.12.2026, 14:17» чи ISO), інакше сьогодні. */
+function shelfLeft_(prod, exp, onDay) {
+  const e = isoUtc_(normDate_(exp), true);
+  if (e === null) return '';
+  const dayIso = normDate_(String(onDay || '').split(/[ ,T]/)[0]) || Utilities.formatDate(new Date(), TIMEZONE, 'yyyy-MM-dd');
+  const today = isoUtc_(dayIso, false);
+  const left = e - today;
+  if (left <= 0) return '❌ термін минув';
+  const p = isoUtc_(normDate_(prod), false);
+  if (p === null || e - p <= 0) return 'до кінця ' + Math.round(left / 86400000) + ' дн.';
+  const f = Math.min(1, left / (e - p));
+  const pct = Math.round(f * 100) + '%';
+  if (f < 1 / 3) return '❌ ' + pct + ' (менше 1/3)';
+  if (f < 1 / 2) return '⚠️ ' + pct + ' (менше 1/2)';
+  if (f < 2 / 3) return 'ℹ️ ' + pct + ' (менше 2/3)';
+  return '✅ ' + pct;
+}
+
+// =========================================================================
+//  УМОВНЕ ПРИЙНЯТТЯ (3.4.0)
+//  «⚠️ Прийнято умовно» + «Умова» (напр. «очікується документ якості») + «Термін
+//  умови». Сторінка показує, що чекає, контролер дозавантажує документ (фото чи
+//  PDF), ШІ його звіряє, і умову закрито: «Рішення» → ✅, «Умову закрито» —
+//  коли, хто, що надано; іде короткий лист. Щодня — нагадування про терміни.
+// =========================================================================
+function pendingSheet_(test) {
+  return dataSpreadsheet_().getSheetByName(test ? INCOMING_TEST_SHEET : INCOMING_SHEET);
+}
+function lineIndexFromCheck_(z) {
+  const m = String(z || '').match(/\(рядок (\d+)\)/);
+  return m ? parseInt(m[1], 10) : 0;
+}
+function pendingItems_(test) {
+  const sheet = pendingSheet_(test);
+  if (!sheet || sheet.getLastRow() < 2) return [];
+  const h = headerIndex_(sheet);
+  if (h['Рішення'] === undefined || h['recordId'] === undefined) return [];
+  const last = sheet.getLastRow(), first = Math.max(2, last - 3000 + 1);
+  const values = sheet.getRange(first, 1, last - first + 1, sheet.getLastColumn()).getValues();
+  const g = function (r, name) { const i = h[name]; return i === undefined ? '' : cellStr_(r[i]).trim(); };
+  const today = Utilities.formatDate(new Date(), TIMEZONE, 'yyyy-MM-dd');
+  const items = [];
+  values.forEach(function (r) {
+    if (g(r, 'Рішення').indexOf('⚠️') !== 0 || g(r, 'Умову закрито')) return;
+    const dueIso = fullIsoDate_(g(r, 'Термін умови'));
+    items.push({
+      recordId: g(r, 'recordId'), acceptId: g(r, 'ID приймання'), time: g(r, 'Час'), controller: g(r, 'Контролер'),
+      supplier: g(r, 'Постачальник'), docNum: g(r, '№ Документа'), product: g(r, 'Товар'), category: g(r, 'Категорія'),
+      batch: g(r, 'Партія'), quantity: g(r, 'Кількість'), condition: g(r, 'Умова'), due: g(r, 'Термін умови'), dueIso: dueIso,
+      overdue: !!dueIso && dueIso < today, dueToday: dueIso === today,
+      invoiceId: g(r, 'ID накладної'), lineIndex: lineIndexFromCheck_(g(r, 'Перевірка з накладною')),
+      marking: splitLinks_(g(r, 'Фото маркування')), docs: splitLinks_(g(r, 'Фото документа якості')),
+      prodDate: fullIsoDate_(r[h['Вироблено']]), expDate: fullIsoDate_(r[h['Придатний до']])
+    });
+  });
+  return items.reverse();          // свіжі зверху
+}
+
+function handleListPending_(data) {
+  requireIncoming_();
+  return { result: 'success', version: CODE_VERSION, items: pendingItems_(data.test === true).slice(0, 100) };
+}
+
+function handleFulfillCondition_(data, session) {
+  requireIncoming_();
+  const rid = str2_(data.recordId);
+  if (!rid) throw fail_('BAD_REQUEST', 'Не вказано позицію (recordId)');
+  const comment = str2_(data.comment);
+  const docsIn = arr_(data.docs);
+  if (!docsIn.length && !comment) throw fail_('BAD_REQUEST', 'Додайте документ або коментар, чим закрито умову');
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(30000)) throw fail_('BUSY', 'Сервер зайнятий іншим записом. Спробуйте ще раз.');
+  let view = null, docs = [];
+  try {
+    const sheet = pendingSheet_(data.test === true);
+    if (!sheet) throw fail_('NOT_FOUND', 'Аркуш вхідного контролю не знайдено');
+    const h = headerIndex_(sheet);
+    const row = rowByValue_(sheet, h['recordId'] + 1, rid, 0);
+    if (!row) throw fail_('NOT_FOUND', 'Позицію ' + rid + ' не знайдено в журналі');
+    const vals = sheet.getRange(row, 1, 1, sheet.getLastColumn()).getValues()[0];
+    const g = function (name) { const i = h[name]; return i === undefined ? '' : cellStr_(vals[i]).trim(); };
+    if (g('Умову закрито')) return { result: 'success', duplicate: true, closed: g('Умову закрито') };
+    const set = function (name, v) { if (h[name] !== undefined) { sheet.getRange(row, h[name] + 1).setValue(sheetText_(v)); vals[h[name]] = v; } };
+    const product = g('Товар');
+    docs = savePhotoList_(docsIn, 'Incoming_Docs', product);
+    let verify = '';
+    if (docs.length) {
+      set('Фото документа якості', docs.join('; '));
+      set('Документи', '✅ Наявні/ОК');
+      if (data.extraction && typeof data.extraction === 'object') {
+        const inv = g('ID накладної') ? loadInvoice_(g('ID накладної')) : null;
+        const li = lineIndexFromCheck_(g('Перевірка з накладною'));
+        const line = inv && li ? (inv['рядки'][li - 1] || null) : null;
+        const r = evaluateDocsCheck_(data.extraction, { line: line, product: product,
+          entered: { prodDate: fullIsoDate_(vals[h['Вироблено']]), expDate: fullIsoDate_(vals[h['Придатний до']]) },
+          docPages: docs.length, markingPhotos: splitLinks_(g('Фото маркування')).length, docsAbsent: false });
+        verify = docsCheckText_(r, false);
+        set('Партія виробника (ШІ)', r.batch || g('Партія виробника (ШІ)'));
+        set('Дата виробництва (ШІ)', r.prodDate || g('Дата виробництва (ШІ)'));
+        set('Придатний до (ШІ)', r.expDate || g('Придатний до (ШІ)'));
+      } else {
+        verify = '⏳ в черзі';                         // ШІ на пристрої не встиг — звірить черга
+      }
+      set('Звірка документів ШІ', verify);
+    }
+    const what = docs.length ? 'документ надано (' + docs.length + ' стор.)' : 'закрито';
+    const closed = now_() + ' · ' + session.journalName + ' · ' + what + (comment ? ': ' + comment : '');
+    set('Рішення', DECISIONS.accepted);
+    set('Умову закрито', closed);
+    view = { test: data.test === true, supplier: g('Постачальник'), docNum: g('№ Документа'), product: product, batch: g('Партія'),
+             acceptedAt: g('Час'), condition: g('Умова'), due: g('Термін умови'), closed: closed, verify: verify, docs: docs,
+             acceptId: g('ID приймання'), recordId: rid };
+    logEvent_('info', 'condition.closed', { actor: session.name, device: data.deviceId, section: 'incoming', details: rid + ': ' + what });
+  } finally {
+    lock.releaseLock();
+  }
+  if (view) { try { sendConditionClosedMail_(view); } catch (e) { logEvent_('error', 'mail.conditionFailed', { section: 'incoming', details: rid + ': ' + e }); } }
+  return { result: 'success', version: CODE_VERSION, docs: docs, verify: view ? view.verify : '' };
+}
+
+function sendConditionClosedMail_(v) {
+  const subject = (v.test ? '[ТЕСТ] ' : '') + (/^(❌|⚠️)/.test(v.verify) ? '⚠️ ' : '') + 'QC Умову закрито: ' + (v.supplier || '—') + ', № ' + (v.docNum || '—') + ' · ' + (v.product || '—');
+  let text = 'УМОВНЕ ПРИЙНЯТТЯ — УМОВУ ЗАКРИТО\n';
+  text += 'Товар: ' + (v.product || '—') + (v.batch ? ' · Партія: ' + v.batch : '') + '\n';
+  text += 'Постачальник: ' + (v.supplier || '—') + ' · Документ: № ' + (v.docNum || '—') + '\n';
+  text += 'Прийнято: ' + (v.acceptedAt || '—') + '\n';
+  text += 'Умова була: ' + (v.condition || '—') + (v.due ? ' (до ' + v.due + ')' : '') + '\n';
+  text += 'Закрито: ' + v.closed + '\n';
+  if (v.verify) text += 'Звірка документа ШІ: ' + v.verify + '\n';
+  text += '\nID позиції: ' + v.recordId + (v.acceptId ? ' · ID приймання: ' + v.acceptId : '') + '\n';
+  const blobs = [];
+  v.docs.forEach(function (link) { try { const b = driveBlob_(link); if (b) blobs.push(b); } catch (e) { /* посилання лишається в таблиці */ } });
+  return sendMail_(subject, text, blobs, 'incoming', '', 'Вхідний контроль');
+}
+
+/** Тригер щодня зранку: умови, термін яких настав або минув, — одним листом. */
+function remindPendingConditions() {
+  if (SECTIONS.indexOf('incoming') === -1) return;
+  const items = pendingItems_(false).filter(function (x) { return x.overdue || x.dueToday || !x.dueIso; });
+  if (!items.length) return;
+  const overdue = items.filter(function (x) { return x.overdue; }).length;
+  // ❌ у темі, коли є прострочені: тоді sendMail_ не допише своє «УВАГА!» (тема й так каже що)
+  const subject = (overdue ? '❌ ' : '⏰ ') + 'QC: умовне приймання — ' + items.length + ' ' + (items.length === 1 ? 'позиція чекає' : 'позицій чекають') +
+    (overdue ? ', прострочено ' + overdue : '');
+  let text = 'Умовно прийняті позиції, де термін настав або минув (чи не вказаний):\n\n';
+  items.forEach(function (x) {
+    text += (x.overdue ? '❌ ПРОСТРОЧЕНО' : (x.dueToday ? '⏰ сьогодні' : 'без терміну')) + ' · ' + (x.condition || '—') + (x.due ? ' (до ' + x.due + ')' : '') + '\n';
+    text += '   ' + x.product + ' · ' + x.supplier + ', № ' + x.docNum + ' · прийнято ' + x.time + ' · ' + x.controller + '\n\n';
+  });
+  text += 'Закрити умову: сторінка вхідного контролю → «Очікують документа».\n';
+  sendMail_(subject, text, [], 'incoming', '', 'Вхідний контроль');
+  logEvent_('info', 'condition.reminder', { section: 'incoming', details: 'позицій: ' + items.length + ', прострочено: ' + overdue });
+}
+
+// =========================================================================
+//  МІСЯЧНИЙ ЗВІТ (3.4.0)
+//  Постачальники: скільки позицій, частка з ❌ (точки, звірка ШІ, рішення),
+//  умовно, повернення, без документа. ШІ: як часто контролери виправляють
+//  кожне поле, яке заповнив ШІ, і що каже звірка документів. Лист + аркуші
+//  «Звіт постачальників» і «Звіт ШІ». Тестовий аркуш не враховується.
+// =========================================================================
+const REPORT_SUPPLIERS_SHEET = 'Звіт постачальників';
+const REPORT_AI_SHEET = 'Звіт ШІ';
+
+function incomingReportData_(year, month) {
+  const key = year + '-' + (month < 10 ? '0' : '') + month;
+  const sheet = pendingSheet_(false);
+  const out = { month: key, suppliers: [], fields: [], verify: { ok: 0, bad: 0, warn: 0, wait: 0 }, positions: 0, acceptances: 0, aiPositions: 0, aiAcceptances: 0 };
+  if (!sheet || sheet.getLastRow() < 2) return out;
+  const h = headerIndex_(sheet);
+  const last = sheet.getLastRow(), first = Math.max(2, last - 6000 + 1);
+  const values = sheet.getRange(first, 1, last - first + 1, sheet.getLastColumn()).getValues();
+  const g = function (r, name) { const i = h[name]; return i === undefined ? '' : cellStr_(r[i]).trim(); };
+  // ЄДРПОУ з «Накладні ШІ» — щоб «Друкарня Друкарський Світ» і «ТОВ "ДРУКАРНЯ"…» були одним постачальником
+  const edrpou = {};
+  const invSheet = dataSpreadsheet_().getSheetByName(INVOICE_SHEET);
+  if (invSheet && invSheet.getLastRow() > 1) {
+    invSheet.getRange(2, 1, invSheet.getLastRow() - 1, 8).getValues().forEach(function (r) {
+      if (r[0] && r[7]) edrpou[String(r[0]).trim()] = String(r[7]).trim();
+    });
+  }
+  const sup = {}, acc = {}, aiAcc = {}, edits = {}, headerEdits = {};
+  values.forEach(function (r) {
+    const written = toDate_(r[0]);
+    if (!written || Utilities.formatDate(written, TIMEZONE, 'yyyy-MM') !== key) return;
+    out.positions++;
+    const accId = g(r, 'ID приймання') || g(r, 'recordId') || ('row' + out.positions);
+    acc[accId] = true;
+    const name = g(r, 'Постачальник') || '—';
+    const code = edrpou[g(r, 'ID накладної')] || '';
+    const k = code || normSupplier_(name);
+    const s = sup[k] || (sup[k] = { key: k, edrpou: code, names: {}, acc: {}, positions: 0, bad: 0, conditional: 0, returned: 0, noDocs: 0 });
+    s.names[name] = (s.names[name] || 0) + 1;
+    s.acc[accId] = true;
+    s.positions++;
+    const cps = ['Транспорт', 'Пакування', 'Маркування', 'Документи', 'Органолептика'].map(function (c) { return g(r, c); }).join(' ');
+    const verify = g(r, 'Звірка документів ШІ'), decision = g(r, 'Рішення');
+    if (/❌/.test(cps) || /^❌/.test(verify) || /^❌/.test(decision)) s.bad++;
+    if (/^⚠️/.test(decision)) s.conditional++;
+    if (/^❌/.test(decision)) s.returned++;
+    if (/^❌/.test(g(r, 'Документи'))) s.noDocs++;
+    if (verify) {
+      if (/^✅/.test(verify)) out.verify.ok++; else if (/^❌/.test(verify)) out.verify.bad++; else if (/^⏳/.test(verify)) out.verify.wait++; else out.verify.warn++;
+    }
+    // правки ШІ: лише нова форма (є ID приймання і розпізнана накладна)
+    if (g(r, 'ID приймання') && g(r, 'ID накладної')) {
+      out.aiPositions++;
+      aiAcc[accId] = true;
+      g(r, 'Правки контролера').split('; ').forEach(function (e) {
+        const m = e.match(/^(Шапка · )?([^:]+): ШІ /);
+        if (!m) return;
+        if (m[1]) { (headerEdits[m[2]] = headerEdits[m[2]] || {})[accId] = true; }
+        else edits[m[2]] = (edits[m[2]] || 0) + 1;
+      });
+    }
+  });
+  out.acceptances = Object.keys(acc).length;
+  out.aiAcceptances = Object.keys(aiAcc).length;
+  out.suppliers = Object.keys(sup).map(function (k) {
+    const s = sup[k];
+    const names = Object.keys(s.names).sort(function (a, b) { return s.names[b] - s.names[a] || a.length - b.length; });
+    return { name: names[0], edrpou: s.edrpou, acceptances: Object.keys(s.acc).length, positions: s.positions, bad: s.bad,
+             badPct: Math.round(s.bad / s.positions * 100), conditional: s.conditional, returned: s.returned, noDocs: s.noDocs };
+  }).sort(function (a, b) { return b.positions - a.positions; });
+  ['Категорія', 'Товар', 'Кількість', 'Партія', 'Вироблено', 'Придатний до', 'Маркування', 'Документи'].forEach(function (f) {
+    out.fields.push({ field: f, base: out.aiPositions, edited: edits[f] || 0, pct: out.aiPositions ? Math.round((edits[f] || 0) / out.aiPositions * 100) : 0 });
+  });
+  ['Постачальник', '№ документа'].forEach(function (f) {
+    const n = Object.keys(headerEdits[f] || {}).length;
+    out.fields.push({ field: f + ' (шапка)', base: out.aiAcceptances, edited: n, pct: out.aiAcceptances ? Math.round(n / out.aiAcceptances * 100) : 0 });
+  });
+  return out;
+}
+
+function writeReportSheets_(d) {
+  const book = dataSpreadsheet_();
+  const put = function (name, headers, rows) {
+    const sh = ensureSheet_(book, name, headers);
+    for (let r = sh.getLastRow(); r >= 2; r--) if (String(sh.getRange(r, 1).getValue()).trim() === d.month) sh.deleteRow(r);   // повторний запуск — замінює місяць
+    rows.forEach(function (row) { sh.appendRow([d.month].concat(row).map(sheetText_)); });
+  };
+  put(REPORT_SUPPLIERS_SHEET, ['Місяць', 'Постачальник', 'ЄДРПОУ', 'Приймань', 'Позицій', 'З ❌', '% з ❌', 'Умовно', 'Повернення', 'Без документа'],
+    d.suppliers.map(function (s) { return [s.name, s.edrpou, s.acceptances, s.positions, s.bad, s.badPct + '%', s.conditional, s.returned, s.noDocs]; }));
+  put(REPORT_AI_SHEET, ['Місяць', 'Поле', 'Заповнював ШІ', 'Виправлено контролером', '% виправлено'],
+    d.fields.map(function (f) { return [f.field, f.base, f.edited, f.pct + '%']; }).concat([
+      ['Звірка документів ШІ: ✅ / ❌ / ⚠️ / ⏳', d.verify.ok + d.verify.bad + d.verify.warn + d.verify.wait, '', d.verify.ok + ' / ' + d.verify.bad + ' / ' + d.verify.warn + ' / ' + d.verify.wait]]));
+}
+
+function sendReportMail_(d) {
+  const th = function (s) { return '<th style="border:1px solid #cbd5e1;padding:4px 7px;background:#e0f2f1;text-align:left">' + esc_(s) + '</th>'; };
+  const td = function (s, bad) { return '<td style="border:1px solid #cbd5e1;padding:4px 7px' + (bad ? ';color:#b91c1c;font-weight:bold' : '') + '">' + esc_(String(s)) + '</td>'; };
+  let html = '<div style="font-family:Arial,sans-serif;font-size:14px"><h3>Вхідний контроль за ' + esc_(d.month) + '</h3>' +
+    '<p>Приймань: <b>' + d.acceptances + '</b>, позицій: <b>' + d.positions + '</b></p>' +
+    '<h4>Постачальники</h4><table style="border-collapse:collapse;font-size:13px"><tr>' +
+    ['Постачальник', 'ЄДРПОУ', 'Приймань', 'Позицій', 'З ❌', '% з ❌', 'Умовно', 'Повернення', 'Без документа'].map(th).join('') + '</tr>';
+  d.suppliers.forEach(function (s) {
+    html += '<tr>' + td(s.name) + td(s.edrpou || '—') + td(s.acceptances) + td(s.positions) + td(s.bad, s.bad) + td(s.badPct + '%', s.badPct >= 20) +
+      td(s.conditional) + td(s.returned, s.returned) + td(s.noDocs, s.noDocs) + '</tr>';
+  });
+  html += '</table><h4>ШІ: як часто контролери виправляють заповнене</h4><table style="border-collapse:collapse;font-size:13px"><tr>' +
+    ['Поле', 'Заповнював ШІ', 'Виправлено', '% виправлено'].map(th).join('') + '</tr>';
+  d.fields.forEach(function (f) { html += '<tr>' + td(f.field) + td(f.base) + td(f.edited) + td(f.pct + '%', f.pct >= 20) + '</tr>'; });
+  html += '</table><p>Звірка документів ШІ: ✅ ' + d.verify.ok + ' · ❌ ' + d.verify.bad + ' · ⚠️ ' + d.verify.warn + ' · ⏳ ' + d.verify.wait + '</p>' +
+    '<p style="color:#64748b;font-size:12px">Високий % правок поля — ШІ там помиляється частіше; низький — йому можна довіряти. Дані також в аркушах «' +
+    REPORT_SUPPLIERS_SHEET + '» і «' + REPORT_AI_SHEET + '».</p></div>';
+  const text = 'Вхідний контроль за ' + d.month + ': приймань ' + d.acceptances + ', позицій ' + d.positions + '.\n' +
+    d.suppliers.map(function (s) { return s.name + ': позицій ' + s.positions + ', з невідповідностями ' + s.badPct + '%, умовно ' + s.conditional + ', повернення ' + s.returned; }).join('\n');
+  sendMail_('QC Звіт вхідного контролю за ' + d.month, text, [], 'incoming', '', 'Вхідний контроль', html);
+}
+
+/** Тригер 1-го числа: звіт за попередній місяць. */
+function incomingMonthlyReport() {
+  if (SECTIONS.indexOf('incoming') === -1) return;
+  const now = new Date();
+  const y = +Utilities.formatDate(now, TIMEZONE, 'yyyy'), m = +Utilities.formatDate(now, TIMEZONE, 'MM');
+  const d = incomingReportData_(m === 1 ? y - 1 : y, m === 1 ? 12 : m - 1);
+  writeReportSheets_(d); sendReportMail_(d);
+  logEvent_('info', 'report.monthly', { section: 'incoming', details: d.month + ': позицій ' + d.positions });
+  return d;
+}
+/** Вручну з редактора: звіт за поточний місяць (на сьогодні). */
+function incomingReportThisMonth() {
+  const now = new Date();
+  const d = incomingReportData_(+Utilities.formatDate(now, TIMEZONE, 'yyyy'), +Utilities.formatDate(now, TIMEZONE, 'MM'));
+  writeReportSheets_(d); sendReportMail_(d);
+  Logger.log('Звіт за %s: приймань %s, позицій %s — лист надіслано, аркуші оновлено', d.month, d.acceptances, d.positions);
+  return d;
 }
 
 // =========================================================================
@@ -520,9 +833,18 @@ function cleanupIncomingOrphans_(trash) {
   }
   const now = Date.now();
   const from = now - ORPHAN_LOOKBACK_DAYS * 86400000, upTo = now - ORPHAN_MIN_AGE_H * 3600000;
+  // сховище на Drive власника (3.4.0): там ці фото тепер лежать; трешить сам сервіс (файли його)
+  let sFound = 0, sKept = 0, sFresh = 0, sBytes = 0, storeNote = '';
+  if (photoStore_()) {
+    try {
+      const r = photoStoreCall_({ action: 'cleanup', folder: STORE_FOLDER_NAMES.INCOMING, keep: Object.keys(used), since: from, upTo: upTo,
+                                  pattern: '^Incoming_(Docs|Marking)_', dryRun: !trash });
+      sFound = r.found || 0; sKept = r.kept || 0; sFresh = r.fresh || 0; sBytes = r.bytes || 0;
+    } catch (e) { storeNote = ' · сховище: ✗ ' + e.message; }
+  }
   const since = Utilities.formatDate(new Date(from), 'UTC', "yyyy-MM-dd'T'HH:mm:ss");
   const it = DriveApp.getFolderById(FOLDERS.INCOMING).searchFiles("modifiedDate > '" + since + "' and title contains 'Incoming_' and trashed = false");
-  let found = 0, kept = 0, fresh = 0, bytes = 0;
+  let found = sFound, kept = sKept, fresh = sFresh, bytes = sBytes;
   while (it.hasNext()) {
     const f = it.next();
     if (!/^Incoming_(Docs|Marking)_/.test(f.getName())) continue;
@@ -535,7 +857,7 @@ function cleanupIncomingOrphans_(trash) {
   }
   const mb = (bytes / 1048576).toFixed(1);
   const msg = (trash ? 'У кошик перенесено: ' : 'Знайдено зайвих (запустіть cleanupIncomingTrash): ') + found + ' фото, ' + mb + ' МБ' +
-    ' · у записах: ' + kept + ' · свіжіших за ' + ORPHAN_MIN_AGE_H + ' год (не чіпаємо): ' + fresh;
+    ' · у записах: ' + kept + ' · свіжіших за ' + ORPHAN_MIN_AGE_H + ' год (не чіпаємо): ' + fresh + storeNote;
   Logger.log(msg);
   if (trash && found) logEvent_('info', 'cleanup.incoming', { section: 'incoming', details: msg });
   return { found: found, trashed: trash ? found : 0, kept: kept, fresh: fresh, mb: mb };

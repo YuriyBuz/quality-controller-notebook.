@@ -265,5 +265,20 @@
         document.getElementById('doSendBtn').onclick = executeSend;
         function closeSendModal() { document.getElementById('sendModal').classList.add('hidden'); document.getElementById('sendModal').classList.remove('flex'); }
     </script>
+    <script>
+        // Передзаповнення з вхідного контролю: QC_Incoming_Control.html відкриває цю сторінку з
+        // #from=incoming&supplier=…&product=…&batch=…&date=…&doc=…&desc=… — порожні поля заповнюються.
+        (function () {
+            try {
+                const h = new URLSearchParams(location.hash.slice(1));
+                if (h.get('from') !== 'incoming') return;
+                const put = (id, v) => { const el = document.getElementById(id); if (el && v && !el.value) el.value = v; };
+                put('supplier', h.get('supplier')); put('product', h.get('product')); put('batch', h.get('batch'));
+                put('deliveryDate', h.get('date')); put('docNum', h.get('doc')); put('description', h.get('desc'));
+                history.replaceState(null, '', location.pathname);
+                if (window.QC && QC.toast) QC.toast('Дані з вхідного контролю підставлено — перевірте і додайте фото');
+            } catch (e) { /* без передзаповнення форма працює як завжди */ }
+        })();
+    </script>
 </body>
 </html>

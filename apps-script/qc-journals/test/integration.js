@@ -825,7 +825,10 @@ group('N. Черга: довершує звірку і шле той самий 
   ok('N9 лист не йде понад добу → «❌ не надіслано (див. Журнал_подій)», повторів більше нема', r9()[idx('Лист')] === '❌ не надіслано (див. Журнал_подій)' && !e9.__state.props.has('acc_acc-9b'), r9()[idx('Лист')]);
 
   env.installTriggers(); env.installTriggers();
-  ok('N8 installTriggers двічі → один тригер кожні 5 хв', env.__state.triggers.length === 1 && env.__state.triggers[0].minutes === 5);
+  const tr = name => env.__state.triggers.filter(t => t.getHandlerFunction() === name);
+  ok('N8 installTriggers двічі → по одному: черга кожні 5 хв, нагадування щодня о 8, звіт 1-го о 7', env.__state.triggers.length === 3
+     && tr('processIncomingQueue')[0].minutes === 5 && tr('remindPendingConditions')[0].days === 1 && tr('remindPendingConditions')[0].hour === 8
+     && tr('incomingMonthlyReport')[0].monthDay === 1 && tr('incomingMonthlyReport')[0].hour === 7);
   const ev = env.SpreadsheetApp.openById(DATA_ID).getSheetByName('Журнал_подій').rows;
   ok('N8 версія в журналі подій записується як текст (з апострофом), не як дата', String(ev[ev.length - 1][7]).indexOf("'3.") === 0, ev[ev.length - 1][7]);
 }
@@ -967,6 +970,190 @@ group('R. Прибирання фото перевірок, що не потра
   const ev = env.SpreadsheetApp.openById(DATA_ID).getSheetByName('Журнал_подій').rows;
   ok('R2 у журналі подій — cleanup.incoming з кількістю', ev.some(r => r[2] === 'cleanup.incoming' && /У кошик перенесено: 6 фото/.test(r[6])));
   ok('R3 повторний запуск нічого не знаходить', env.cleanupIncomingPreview().found === 0);
+}
+
+// =====================================================================
+group('S. Черга не пише в чужий рядок, якщо аркуш відсортували (3.4.0)');
+{
+  const env = envAll({ props: GEM, ai: responder(DOCS_OK) });
+  const token = login(env, '7777').token;
+  const inc = env.SpreadsheetApp.openById(DATA_ID).getSheetByName('Вхідний контроль');
+  const base = { type: 'incoming', token, deviceId: 'tab-1', supplier: 'Азеліс', docNum: 'РН-1', transport: { check: '✅ Відповідає' }, files: [] };
+  const pos = (p) => ({ lineIndex: 0, product: p, category: 'raw', batch: '1', quantity: '1 кг', checkPackage: '✅ Ціле', checkMarking: '✅ Відповідає',
+    checkDocs: '✅ Наявні/ОК', checkOrganoleptic: '✅ Відповідає', marking: [{ data: PNG }], docs: [{ data: PNG }] });
+  env.__post(Object.assign({}, base, { recordId: 'acc-s1', acceptanceId: 'acc-s1', time: stamp(0, 9, 0).slice(0, 16).replace(' ', ', '), positions: [pos('ADD-D-001 Антиоксидант')] }));
+  env.__post(Object.assign({}, base, { recordId: 'acc-s2', acceptanceId: 'acc-s2', time: stamp(0, 9, 5).slice(0, 16).replace(' ', ', '), positions: [pos('ADD-D-002 Консервант')] }));
+  const t = env.readIncomingTail_();
+  const iS2 = t.values.findIndex(r => r[t.c.recordId] === 'acc-s2/1');
+  // хтось відсортував аркуш: два останні рядки помінялись місцями
+  const n = inc.rows.length; const tmp = inc.rows[n - 1]; inc.rows[n - 1] = inc.rows[n - 2]; inc.rows[n - 2] = tmp;
+  env.setCellT_(t, iS2, t.c.verify, 'ПЕРЕВІРКА S');
+  const rowS2 = inc.rows.find(r => r[18] === 'acc-s2/1'), rowS1 = inc.rows.find(r => r[18] === 'acc-s1/1');
+  ok('S1 після сортування результат ліг у свій рядок (за recordId), чужий не зачеплено', rowS2[t.c.verify] === 'ПЕРЕВІРКА S' && rowS1[t.c.verify] !== 'ПЕРЕВІРКА S', [rowS1[t.c.verify], rowS2[t.c.verify]].join(' | '));
+  inc.rows.splice(inc.rows.indexOf(rowS2), 1);                 // рядок видалили зовсім
+  const before = JSON.stringify(inc.rows);
+  env.setCellT_(t, iS2, t.c.verify, 'НЕ МАЄ З\'ЯВИТИСЬ');
+  const ev = env.SpreadsheetApp.openById(DATA_ID).getSheetByName('Журнал_подій').rows;
+  ok('S2 рядок видалили — нічого не записано, у журналі verify.rowLost', JSON.stringify(inc.rows) === before && ev.some(r => r[2] === 'verify.rowLost'));
+}
+
+// =====================================================================
+group('T. Рішення по позиції, умовне приймання, нагадування, тестовий аркуш, звіт (3.4.0)');
+{
+  const today = new Date(); const isoD = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  const plus = n => { const d = new Date(today); d.setDate(d.getDate() + n); return isoD(d); };
+  const hum = iso => iso.slice(8, 10) + '.' + iso.slice(5, 7) + '.' + iso.slice(0, 4);
+  // документ і маркування з тими самими датами, що й поля позицій (−300 / +400 днів від сьогодні)
+  const DOCS_T = JSON.parse(JSON.stringify(DOCS_OK));
+  ['документ_якості', 'маркування'].forEach(k => { DOCS_T[k]['дата_виробництва'] = hum(plus(-300)); DOCS_T[k]['придатний_до'] = hum(plus(400)); });
+  const env = envAll({ props: GEM, ai: responder(DOCS_T) });
+  const token = login(env, '7777').token;
+  const book = env.SpreadsheetApp.openById(DATA_ID);
+  const inc = book.getSheetByName('Вхідний контроль');
+  const r1 = env.__post({ action: 'recognizeInvoice', token, deviceId: 'tab-1', photo: { data: PNG } });
+  const cp = env.__post({ action: 'checkPosition', token, deviceId: 'tab-1', invoiceId: r1.invoiceId, lineIndex: 2, product: 'ADD-D-001 Антиоксидант', marking: [{ data: PNG }], docs: [{ data: PNG }] });
+  const pos = (n, product, extra) => Object.assign({ lineIndex: n, product, category: 'raw', batch: String(6400 + n), quantity: n === 1 ? '1000 кг' : '25 кг',
+    prodDate: plus(-300), expDate: plus(400), checkPackage: '✅ Ціле', checkMarking: '✅ Відповідає', checkDocs: '✅ Наявні/ОК', checkOrganoleptic: '✅ Відповідає',
+    marking: cp.marking.map(link => ({ link })), docs: cp.docs.map(link => ({ link })), extraction: cp.extraction, decision: 'accepted' }, extra || {});
+  const sent0 = env.__state.sent.length;
+  const w = env.__post({ type: 'incoming', token, deviceId: 'tab-1', recordId: 'acc-t', acceptanceId: 'acc-t', time: stamp(0, 9, 0).slice(0, 16).replace(' ', ', '),
+    supplier: 'Друкарня Друкарський Світ', docNum: 'РН-0001463', invoiceId: r1.invoiceId, invoicePhotoLink: r1.photoLink, transport: { check: '✅ Відповідає' }, files: [],
+    positions: [
+      pos(2, 'ADD-D-001 Антиоксидант'),
+      pos(1, 'ADD-D-002 Консервант', { checkDocs: '❌ Відсутні/Не коректні', docsAbsent: true, docs: [], extraction: null, decision: 'conditional', condition: 'очікується документ якості', conditionDue: plus(-1),
+        prodDate: plus(-300), expDate: plus(100) }),
+      pos(3, 'ADD-D-001 Антиоксидант', { checkPackage: '❌ Пошкоджене', decision: 'returned', comment: 'мішки порвані', prodDate: plus(-300), expDate: plus(30) })
+    ] });
+  const H1 = inc.rows[0], idx = n => H1.indexOf(n), rows = inc.rows.slice(-3);
+  ok('T1 нові колонки AH–AL за назвами: Рішення, Умова, Термін умови, Умову закрито, Залишок терміну',
+     ['Рішення', 'Умова', 'Термін умови', 'Умову закрито', 'Залишок терміну'].every((n, k) => idx(n) === 33 + k), H1.slice(33).join(' | '));
+  ok('T1 рішення по позиціях: ✅ Прийнято / ⚠️ Прийнято умовно (умова + термін) / ❌ Повернення', rows[0][idx('Рішення')] === '✅ Прийнято'
+     && rows[1][idx('Рішення')] === '⚠️ Прийнято умовно' && rows[1][idx('Умова')] === 'очікується документ якості' && /^\d{2}\.\d{2}\.\d{4}$/.test(rows[1][idx('Термін умови')])
+     && rows[2][idx('Рішення')] === '❌ Повернення' && rows[2][idx('Умова')] === '');
+  ok('T2 залишок терміну: 700 дн. з них 400 лишилось → ✅ 57%? ні: ℹ️ менше 2/3; 100 з 400 → ❌ менше 1/3', /^ℹ️ 57% \(менше 2\/3\)$/.test(rows[0][idx('Залишок терміну')])
+     && /^❌ 25% \(менше 1\/3\)$/.test(rows[1][idx('Залишок терміну')]) && /^❌ 9% \(менше 1\/3\)$/.test(rows[2][idx('Залишок терміну')]), rows.map(r => r[idx('Залишок терміну')]).join(' | '));
+  ok('T3 позиція без документа чекає черги — лист відкладено', w.mail === 'deferred' && env.__state.sent.length === sent0);
+  env.processIncomingQueue();
+  const mail = env.__state.sent[env.__state.sent.length - 1];
+  ok('T3 у листі: рішення з умовою і терміном, залишок терміну; тема «УВАГА!»', env.__state.sent.length === sent0 + 1 && /Рішення: ⚠️ Прийнято умовно — очікується документ якості \(до \d{2}\.\d{2}\.\d{4}\)/.test(mail.body)
+     && /Рішення: ❌ Повернення/.test(mail.body) && /Залишок терміну придатності: ❌ 25%/.test(mail.body) && /^⚠️ УВАГА!/.test(mail.subject) && /<th[^>]*>Рішення<\/th>/.test(mail.htmlBody));
+  ok('T4 «Перевірка з накладною» без постачальника і № (вони з тієї ж накладної): лише кількість і артикул', !/Постачальник|№ Документа/.test(rows.map(r => r[idx('Перевірка з накладною')]).join(' ')), rows[0][idx('Перевірка з накладною')]);
+
+  // умова: що чекає, нагадування, закриття
+  const lp = env.__post({ action: 'listPending', token, deviceId: 'tab-1' });
+  ok('T5 listPending: одна позиція чекає документа, прострочена, з рядком накладної і фото маркування', lp.result === 'success' && lp.items.length === 1
+     && lp.items[0].recordId === 'acc-t/2' && lp.items[0].overdue === true && lp.items[0].lineIndex === 1 && lp.items[0].marking.length === 1 && lp.items[0].condition === 'очікується документ якості', JSON.stringify(lp.items[0]));
+  const s1 = env.__state.sent.length;
+  env.remindPendingConditions();
+  const rem = env.__state.sent[env.__state.sent.length - 1];
+  ok('T6 нагадування зранку: один лист «❌ … прострочено 1» з товаром і умовою', env.__state.sent.length === s1 + 1 && /^❌ QC: умовне приймання — 1 позиція чекає, прострочено 1$/.test(rem.subject) && /ПРОСТРОЧЕНО · очікується документ якості/.test(rem.body) && /ADD-D-002 Консервант/.test(rem.body), rem.subject);
+  const cp2 = env.__post({ action: 'checkPosition', token, deviceId: 'tab-1', invoiceId: r1.invoiceId, lineIndex: 1, product: 'ADD-D-002 Консервант', marking: lp.items[0].marking.map(link => ({ link })), docs: [{ data: PNG }] });
+  const s2 = env.__state.sent.length;
+  const f = env.__post({ action: 'fulfillCondition', token, deviceId: 'tab-1', recordId: 'acc-t/2', docs: cp2.docs.map(link => ({ link })), extraction: cp2.extraction, comment: 'надіслали поштою' });
+  const row2 = inc.rows.find(r => r[18] === 'acc-t/2');
+  ok('T7 умову закрито: документ у рядку, «Документи» ✅, «Рішення» ✅ Прийнято, «Умову закрито» — коли/хто/що, звірка ШІ', f.result === 'success'
+     && row2[idx('Фото документа якості')] === cp2.docs.join('; ') && row2[14] === '✅ Наявні/ОК' && row2[idx('Рішення')] === '✅ Прийнято'
+     && /^\d{2}\.\d{2}\.\d{4} \d{2}:\d{2}:\d{2} · .+ · документ надано \(1 стор\.\): надіслали поштою$/.test(row2[idx('Умову закрито')]) && /^(✅|❌)/.test(row2[idx('Звірка документів ШІ')]), row2[idx('Умову закрито')] + ' / ' + row2[idx('Звірка документів ШІ')]);
+  const cm = env.__state.sent[env.__state.sent.length - 1];
+  ok('T7 короткий лист «QC Умову закрито …» з документом у вкладенні', env.__state.sent.length === s2 + 1 && /QC Умову закрито: Друкарня Друкарський Світ, № РН-0001463 · ADD-D-002 Консервант/.test(cm.subject) && cm.attachments.length === 1, cm.subject);
+  ok('T8 повтор закриття — duplicate, нового листа немає; список порожній', env.__post({ action: 'fulfillCondition', token, deviceId: 'tab-1', recordId: 'acc-t/2', comment: 'ще раз' }).duplicate === true
+     && env.__state.sent.length === s2 + 1 && env.__post({ action: 'listPending', token, deviceId: 'tab-1' }).items.length === 0);
+  const s3 = env.__state.sent.length; env.remindPendingConditions();
+  ok('T8 нагадування без умов — листа немає', env.__state.sent.length === s3);
+  ok('T9 закрити без документа і коментаря не можна', env.__post({ action: 'fulfillCondition', token, deviceId: 'tab-1', recordId: 'acc-t/1' }).result === 'error');
+
+  // тестовий режим
+  const rowsMain = inc.rows.length, s4 = env.__state.sent.length;
+  const wt = env.__post({ type: 'incoming', token, deviceId: 'tab-1', recordId: 'acc-test', acceptanceId: 'acc-test', test: true, time: stamp(0, 10, 0).slice(0, 16).replace(' ', ', '),
+    supplier: 'Тест', docNum: 'Т-1', transport: { check: '✅ Відповідає' }, files: [],
+    positions: [pos(0, 'ADD-D-001 Антиоксидант', { batch: '99999', decision: 'accepted', extraction: null, marking: [{ data: PNG }], docs: [{ data: PNG }] }),
+                pos(0, 'ADD-D-002 Консервант', { batch: '99998', decision: 'conditional', condition: 'тест умови', conditionDue: plus(2), extraction: null, marking: [{ data: PNG }], docs: [{ data: PNG }] })] });
+  const ts = book.getSheetByName('Вхідний контроль ТЕСТ');
+  ok('T10 тестове приймання — в аркуш «Вхідний контроль ТЕСТ», журнал не чіпає', wt.result === 'success' && !!ts && ts.rows.length === 3 && inc.rows.length === rowsMain && ts.rows[1][5] === 'ADD-D-001 Антиоксидант');
+  env.processIncomingQueue();
+  const tm = env.__state.sent[env.__state.sent.length - 1];
+  ok('T10 черга звіряє і тестовий аркуш; лист з «[ТЕСТ]»', env.__state.sent.length === s4 + 1 && /^\[ТЕСТ\] ⚠️ УВАГА! QC Приймання: Тест/.test(tm.subject) && /ТЕСТОВЕ ПРИЙМАННЯ/.test(tm.body) && /^✅/.test(ts.rows[1][idx('Звірка документів ШІ')]), tm.subject);
+  ok('T10 тестова партія 99999 не зсуває наступний номер партії в журналі', env.suggestRawBatch_() === 6404, env.suggestRawBatch_());
+  ok('T10 тестова умова — лише в тестовому списку і не в нагадуваннях', env.__post({ action: 'listPending', token, deviceId: 'tab-1', test: true }).items.length === 1 && env.__post({ action: 'listPending', token, deviceId: 'tab-1' }).items.length === 0);
+
+  // місячний звіт: постачальник під двома назвами — один рядок за ЄДРПОУ; правки ШІ
+  env.__post({ type: 'incoming', token, deviceId: 'tab-1', recordId: 'acc-t2', acceptanceId: 'acc-t2', time: stamp(0, 11, 0).slice(0, 16).replace(' ', ', '),
+    supplier: 'ТОВ «ДРУКАРНЯ» ДРУКАРСЬКИЙ СВІТ', docNum: 'РН-0001463', invoiceId: r1.invoiceId, transport: { check: '✅ Відповідає' }, files: [],
+    headerEdits: [{ field: 'Постачальник', ai: 'ТОВ «Азеліс Україна»', now: 'ТОВ «ДРУКАРНЯ» ДРУКАРСЬКИЙ СВІТ' }],
+    positions: [pos(2, 'ADD-D-001 Антиоксидант', { edits: [{ field: 'Кількість', ai: '25 кг', now: '24 кг' }], quantity: '24 кг' })] });
+  const d = env.incomingReportThisMonth();
+  const dr = d.suppliers.find(x => x.edrpou === '12345678');
+  ok('T11 звіт: дві назви постачальника — один рядок за ЄДРПОУ; позицій 4, з ❌ 2 (повернення і розбіжність дат у закритій умові)', !!dr && dr.positions === 4 && dr.acceptances === 2 && dr.bad === 2 && dr.returned === 1 && dr.conditional === 0, JSON.stringify(d.suppliers));
+  const fq = d.fields.find(x => x.field === 'Кількість'), fs = d.fields.find(x => x.field === 'Постачальник (шапка)');
+  ok('T11 звіт ШІ: «Кількість» виправлено 1 з 4 позицій (25%), «Постачальник» — 1 з 2 приймань (50%)', fq.edited === 1 && fq.base === 4 && fq.pct === 25 && fs.edited === 1 && fs.base === 2 && fs.pct === 50, JSON.stringify([fq, fs]));
+  const rs = book.getSheetByName('Звіт постачальників');
+  env.incomingReportThisMonth();
+  ok('T11 аркуші звіту є; повторний запуск замінює місяць, а не дублює', !!rs && rs.rows.length === 1 + d.suppliers.length && !!book.getSheetByName('Звіт ШІ'), rs && rs.rows.length);
+  const rm = env.__state.sent[env.__state.sent.length - 1];
+  ok('T11 лист звіту з таблицями постачальників і правок ШІ', /^QC Звіт вхідного контролю за \d{4}-\d{2}$/.test(rm.subject) && /Постачальники/.test(rm.htmlBody) && /% виправлено/.test(rm.htmlBody));
+}
+
+// =====================================================================
+group('U. Фото на Drive власника через сервіс «QC Фото» (3.4.0)');
+{
+  const STORE = [['PHOTO_STORE_URL', 'https://store.test/exec'], ['PHOTO_STORE_SECRET', 'store-secret']];
+  const env = envAll({ props: GEM.concat(STORE), ai: responder(DOCS_OK), store: true });
+  const token = login(env, '7777').token;
+  const inc = env.SpreadsheetApp.openById(DATA_ID).getSheetByName('Вхідний контроль');
+  const local0 = env.__state.files.length;
+  const r1 = env.__post({ action: 'recognizeInvoice', token, deviceId: 'tab-1', photo: { data: PNG } });
+  const cp = env.__post({ action: 'checkPosition', token, deviceId: 'tab-1', invoiceId: r1.invoiceId, lineIndex: 2, product: 'ADD-D-001 Антиоксидант', marking: [{ data: PNG }], docs: [{ data: PNG }] });
+  ok('U1 накладна і фото перевірки — у сховищі власника (не в теці акаунта), ШІ їх прочитав', /store_/.test(r1.photoLink) && /store_/.test(cp.marking[0]) && /store_/.test(cp.docs[0])
+     && cp.check && /^✅/.test(cp.check.text) && env.__state.files.length === local0, [r1.photoLink, cp.check && cp.check.text].join(' | '));
+  ok('U1 у сховищі — тека «Вхідний контроль»', env.__state.store.files.every(f => f.folder === 'Вхідний контроль'), env.__state.store.files.map(f => f.folder).join(','));
+  const sent0 = env.__state.sent.length;
+  const w = env.__post({ type: 'incoming', token, deviceId: 'tab-1', recordId: 'acc-u', acceptanceId: 'acc-u', time: stamp(0, 9, 0).slice(0, 16).replace(' ', ', '),
+    supplier: 'Азеліс', docNum: 'РН-0001463', invoiceId: r1.invoiceId, invoicePhotoLink: r1.photoLink, transport: { check: '✅ Відповідає', photos: [{ data: PNG }] }, files: [{ data: PNG }],
+    positions: [{ lineIndex: 2, product: 'ADD-D-001 Антиоксидант', category: 'raw', batch: '1', quantity: '25 кг', prodDate: '2026-08-18', expDate: '2028-08-17', decision: 'accepted',
+      checkPackage: '✅ Ціле', checkMarking: '✅ Відповідає', checkDocs: '✅ Наявні/ОК', checkOrganoleptic: '✅ Відповідає',
+      marking: cp.marking.map(link => ({ link })), docs: cp.docs.map(link => ({ link })), extraction: cp.extraction, cpPhotos: { package: [{ data: PNG }] } }] });
+  env.processIncomingQueue();
+  const row = inc.rows[inc.rows.length - 1];
+  const mail = env.__state.sent[env.__state.sent.length - 1];
+  ok('U2 запис: фото звіту, транспорту, пакування — теж у сховищі; у теці акаунта нічого нового', w.result === 'success' && /store_/.test(row[17]) && /Транспорт: https:\/\/drive\.google\.com\/file\/d\/store_/.test(row.join(' '))
+     && env.__state.files.length === local0, row[17]);
+  ok('U2 лист з вкладеннями читає фото зі сховища', env.__state.sent.length === sent0 + 1 && (mail.attachments || []).length >= 5, (env.__state.sent.length - sent0) + ' листів; ' + JSON.stringify(Object.keys(mail || {})) + ' ' + (mail && mail.subject));
+  // сервіс упав — фото не губляться
+  env.__state.store.fail = true;
+  const cp2 = env.__post({ action: 'checkPosition', token, deviceId: 'tab-1', product: 'ADD-D-001 Антиоксидант', marking: [{ data: PNG }], docs: [{ data: PNG }] });
+  const ev = env.SpreadsheetApp.openById(DATA_ID).getSheetByName('Журнал_подій').rows;
+  ok('U3 сховище недоступне → фото в теці акаунта, у журналі photo.storeFailed', /mockfile_/.test(cp2.marking[0]) && env.__state.files.length === local0 + 2 && ev.some(r => r[2] === 'photo.storeFailed'), cp2.marking[0]);
+  env.__state.store.fail = false;
+  env.__state.logs.length = 0; env.selfTest();
+  ok('U4 selfTest: «Сховище фото: ✓ … читання фото цим акаунтом: ✓»', env.__state.logs.some(l => /Сховище фото: ✓ v1\.0\.0.* читання фото цим акаунтом: ✓/.test(l)), env.__state.logs.filter(l => /Сховище/.test(l)).join(' | '));
+  // прибирання: зайві фото — у сховищі; кошик робить сервіс
+  env.__post({ action: 'checkPosition', token, deviceId: 'tab-1', product: 'X', marking: [{ data: PNG }], docs: [{ data: PNG }] });
+  env.__state.store.files.forEach(f => { f.created = Date.now() - 20 * 3600e3; });
+  env.__state.files.forEach(f => { f.created = Date.now() - 20 * 3600e3; });
+  const pv = env.cleanupIncomingPreview();
+  const tr = env.cleanupIncomingTrash();
+  const storeTrashed = env.__state.store.files.filter(f => f.trashed && /^Incoming_(Docs|Marking)_/.test(f.name)).length;
+  ok('U5 прибирання: зайві фото у сховищі (2) і в теці акаунта (2 з часу збою) — у кошик; фото запису лишились', pv.found === 4 && tr.trashed === 4 && storeTrashed === 2
+     && !env.__state.store.files.some(f => f.trashed && row.join(' ').indexOf('store_' + String(env.__state.store.files.indexOf(f) + 1).padStart(12, '0')) !== -1), JSON.stringify(pv) + ' / у сховищі в кошику ' + storeTrashed);
+}
+
+// теку «QC Фото» не поділили з акаунтом: фото не губляться і не стають недоступними для ШІ/листа
+{
+  const STORE = [['PHOTO_STORE_URL', 'https://store.test/exec'], ['PHOTO_STORE_SECRET', 'store-secret']];
+  const env = envAll({ props: GEM.concat(STORE), ai: responder(DOCS_OK), store: true });
+  env.__state.store.unreadable = true;
+  const token = login(env, '7777').token;
+  const local0 = env.__state.files.length;
+  const cp = env.__post({ action: 'checkPosition', token, deviceId: 'tab-1', product: 'ADD-D-001 Антиоксидант', marking: [{ data: PNG }], docs: [{ data: PNG }] });
+  const ev = env.SpreadsheetApp.openById(DATA_ID).getSheetByName('Журнал_подій').rows.filter(r => r[2] === 'photo.storeFailed');
+  ok('U6 акаунт не бачить «QC Фото» → фото в теці акаунта, зі сховища прибрано, у журналі підказка поділитись текою',
+     /mockfile_/.test(cp.marking[0]) && env.__state.files.length === local0 + 2 && env.__state.store.files.every(f => f.trashed) && ev.length && /поділіться текою/.test(ev[ev.length - 1].join(' ')),
+     cp.marking[0] + ' / ' + env.__state.store.files.map(f => f.trashed).join());
+  env.__state.store.unreadable = false;
+  const cp2 = env.__post({ action: 'checkPosition', token, deviceId: 'tab-1', product: 'ADD-D-001 Антиоксидант', marking: [{ data: PNG }], docs: [{ data: PNG }] });
+  env.__state.store.unreadable = true;   // перевірка доступу вже пройшла — далі не повторюється
+  const cp3 = env.__post({ action: 'checkPosition', token, deviceId: 'tab-1', product: 'ADD-D-001 Антиоксидант', marking: [{ data: PNG }], docs: [{ data: PNG }] });
+  ok('U6 доступ дали → фото у сховище; успішна перевірка запам\'ятовується', /store_/.test(cp2.marking[0]) && /store_/.test(cp3.marking[0]), cp2.marking[0] + ' / ' + cp3.marking[0]);
 }
 
 console.log(`\n${fail ? '✗' : '✓'} пройдено ${pass}, провалено ${fail}`);

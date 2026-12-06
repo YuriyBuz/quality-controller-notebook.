@@ -8,7 +8,7 @@
 //  рівно те, через що чотири розділи півроку працювали на старому коді.
 // =========================================================================
 
-const CODE_VERSION = '3.3.2';
+const CODE_VERSION = '3.4.0';
 const TIMEZONE = 'Europe/Kyiv';
 
 // Таблиця з журналами. Звертаємось за ID, а не через getActiveSpreadsheet():
@@ -133,6 +133,22 @@ function sheetText_(value) {
   return (typeof value === 'string' && /^[=+]/.test(value)) ? "'" + value : value;
 }
 
+/**
+ * Рядок аркуша, де в колонці col (1-based) стоїть value. Спершу перевіряє guess — так майже
+ * завжди; повний пошук — лише якщо аркуш тим часом відсортували чи вставили рядок.
+ * 0 — не знайдено.
+ */
+function rowByValue_(sheet, col, value, guess) {
+  value = String(value === null || value === undefined ? '' : value).trim();
+  if (!value) return guess || 0;
+  if (guess && guess <= sheet.getLastRow() && String(sheet.getRange(guess, col).getValue()).trim() === value) return guess;
+  const last = sheet.getLastRow();
+  if (last < 2) return 0;
+  const vals = sheet.getRange(1, col, last, 1).getValues();
+  for (let r = vals.length - 1; r >= 1; r--) if (String(vals[r][0]).trim() === value) return r + 1;
+  return 0;
+}
+
 function ensureSheet_(book, name, headers) {
   let sheet = book.getSheetByName(name);
   if (sheet) return sheet;
@@ -175,8 +191,80 @@ function createBlobs_(files, baseName) {
   return blobs;
 }
 
+// =========================================================================
+//  СХОВИЩЕ ФОТО НА DRIVE ВЛАСНИКА (3.4.0)
+//  Якщо у властивостях скрипта є PHOTO_STORE_URL і PHOTO_STORE_SECRET, фото
+//  йдуть у сервіс «QC Фото» (apps-script/photo-store) під акаунтом власника
+//  і рахуються в його квоту. Сервіс недоступний — фото зберігаються, як
+//  раніше, у теку цього акаунта (нічого не губиться), у журналі подій —
+//  photo.storeFailed.
+// =========================================================================
+const STORE_FOLDER_NAMES = { INCOMING: 'Вхідний контроль', CHECKLIST: 'Чек-лист', PACKING: 'Фасування', LABELING: 'Етикетування',
+                             HVO: 'ХВО', SAUCE: 'Варки соусу', CLEANING: 'Мийки', DEFAULT: 'Інше' };
+const STORE_CHUNK_BYTES = 20 * 1024 * 1024;     // UrlFetch приймає до 50 МБ; base64 додає третину
+
+function photoStore_() {
+  const p = PropertiesService.getScriptProperties();
+  const url = String(p.getProperty('PHOTO_STORE_URL') || '').trim(), secret = String(p.getProperty('PHOTO_STORE_SECRET') || '').trim();
+  return url && secret ? { url: url, secret: secret } : null;
+}
+function photoStoreCall_(payload) {
+  const st = photoStore_();
+  if (!st) throw new Error('сховище фото не налаштовано');
+  const res = UrlFetchApp.fetch(st.url, { method: 'post', contentType: 'application/json', muteHttpExceptions: true, followRedirects: true,
+    payload: JSON.stringify(Object.assign({ secret: st.secret }, payload)) });
+  let j = null;
+  try { j = JSON.parse(res.getContentText()); } catch (e) { j = null; }
+  if (res.getResponseCode() !== 200 || !j || !j.ok) throw new Error('сховище фото: ' + (j && j.error ? j.error : 'HTTP ' + res.getResponseCode()));
+  return j;
+}
+function storeFolderName_(folderId) {
+  const key = Object.keys(FOLDERS).filter(function (k) { return FOLDERS[k] === folderId; })[0];
+  return STORE_FOLDER_NAMES[key] || 'Інше';
+}
+/** Цей акаунт бачить файли сховища (теку «QC Фото» з ним поділили)? Успіх запам'ятовується для адреси сховища. */
+function storeReadable_(st, id) {
+  const p = PropertiesService.getScriptProperties();
+  if (p.getProperty('PHOTO_STORE_READ_OK') === st.url) return true;
+  try { DriveApp.getFileById(id).getName(); p.setProperty('PHOTO_STORE_READ_OK', st.url); return true; } catch (e) { return false; }
+}
+/** Фото у сховище власника; null — не вийшло (тоді зберігаємо локально). */
+function saveToStore_(blobs, folderId) {
+  const st = photoStore_();
+  if (!st) return null;
+  try {
+    const links = [], ids = [];
+    let chunk = [], size = 0;
+    const flush = function () {
+      if (!chunk.length) return;
+      const j = photoStoreCall_({ action: 'save', folder: storeFolderName_(folderId), files: chunk });
+      (j.files || []).forEach(function (f) { links.push(f.url); ids.push(f.id); });
+      chunk = []; size = 0;
+    };
+    blobs.forEach(function (blob) {
+      const bytes = blob.getBytes();
+      if (size + bytes.length > STORE_CHUNK_BYTES) flush();
+      chunk.push({ name: blob.getName(), mime: blob.getContentType(), data: Utilities.base64Encode(bytes) });
+      size += bytes.length;
+    });
+    flush();
+    if (links.length !== blobs.length) throw new Error('сховище повернуло ' + links.length + ' посилань замість ' + blobs.length);
+    if (!storeReadable_(st, ids[0])) {
+      // без доступу ні ШІ, ні лист не прочитають ці фото — прибираємо їх зі сховища і зберігаємо в себе
+      try { photoStoreCall_({ action: 'trash', ids: ids }); } catch (e) { /* лишаться в «QC Фото» — не страшно */ }
+      throw new Error('цей акаунт не бачить файлів у «QC Фото» — поділіться текою з ним (читач)');
+    }
+    return links;
+  } catch (error) {
+    logEvent_('error', 'photo.storeFailed', { details: String(error) + ' — фото збережено в теку цього акаунта' });
+    return null;
+  }
+}
+
 function saveBlobs_(blobs, folderId) {
   if (!folderId || !blobs || blobs.length === 0) return '';
+  const stored = saveToStore_(blobs, folderId);
+  if (stored) return stored.join(',\n');
   const links = [];
   let folder;
   try {

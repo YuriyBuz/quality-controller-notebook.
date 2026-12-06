@@ -447,8 +447,6 @@ label.shot.add{cursor:pointer}
 .ai-box.bad{border-style:solid;border-color:var(--flare);color:var(--flare)}
 .ai-box.warn{border-style:solid;border-color:var(--gold);color:var(--gold)}
 .ai-box .muted,.rev .muted{color:var(--dim)}
-.same-docs{margin-top:6px;font-size:calc(11px * var(--ui-scale));color:var(--dim)}
-.same-docs button{margin-left:6px;border:1px solid var(--line2);background:var(--deck);color:var(--ion);border-radius:6px;padding:4px 10px;font-weight:700}
 .shot .saved{font-size:calc(9px * var(--ui-scale));color:var(--dim);text-align:center;line-height:1.3}
 .btn-add{width:100%;border:1px dashed var(--line2);background:transparent;color:var(--mute);border-radius:10px;padding:13px;font-size:calc(11.5px * var(--ui-scale));font-weight:700;letter-spacing:.08em;text-transform:uppercase}
 .btn-add:hover{border-color:var(--ion);color:var(--ion)}
@@ -468,6 +466,32 @@ label.shot.add{cursor:pointer}
 .ai-box.ok .secs,.inv-status.ok .secs{color:inherit}
 .ai-done{color:var(--ink);font-weight:700;margin-bottom:4px}
 .hint.warn{color:var(--gold)}
+/* рішення, умова, залишок терміну, тест, очікують документа (3.4) */
+.cp-opts button.on.warn{background:color-mix(in srgb, var(--gold) 16%, var(--deck));border-color:var(--gold);color:var(--gold)}
+.cp-opts button.on.warn .dot{background:var(--gold);border-color:var(--gold)}
+.cp-opts[data-dec]{grid-template-columns:1fr 1fr}
+.cp-opts[data-dec] button[data-val="returned"]{grid-column:1 / -1}
+.dec-auto{font-size:calc(9px * var(--ui-scale));font-weight:800;letter-spacing:.1em;text-transform:uppercase;color:var(--violet)}
+.dec-cond{margin-top:8px;display:flex;flex-direction:column;gap:6px}
+.dec-due{display:flex;align-items:center;gap:8px;color:var(--mute);font-size:calc(11.5px * var(--ui-scale))}
+.dec-due .field{flex:1}
+.dec-recl{margin-top:8px}
+.btn-recl{width:100%;border:1px solid var(--flare);background:color-mix(in srgb, var(--flare) 12%, var(--deck));color:var(--flare);border-radius:10px;padding:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;font-size:calc(11px * var(--ui-scale))}
+.shelf{font-size:calc(12px * var(--ui-scale));margin:-4px 0 12px;color:var(--mute)}
+.shelf:empty{display:none}
+.shelf.ok{color:var(--jade)} .shelf.info{color:var(--ion)} .shelf.warn{color:var(--gold)} .shelf.bad{color:var(--flare);font-weight:700}
+.pend{display:block;width:100%;text-align:left;border:1px solid var(--line2);background:var(--deck);border-radius:10px;padding:10px 12px;margin-top:8px;color:var(--ink)}
+.pend b{display:block;font-size:calc(12.5px * var(--ui-scale))}
+.pend span{display:block;font-size:calc(11px * var(--ui-scale));color:var(--mute);margin-top:2px}
+.pend.over{border-color:var(--flare)} .pend.over span{color:var(--flare)}
+.server-warn{margin:12px 0 0;padding:10px 12px;border:1px solid var(--gold);border-radius:10px;color:var(--gold);font-size:calc(12px * var(--ui-scale));line-height:1.45}
+.test-ribbon{position:sticky;top:0;z-index:60;background:var(--gold);color:#111;text-align:center;font-weight:800;letter-spacing:.08em;padding:6px 10px;font-size:calc(11px * var(--ui-scale))}
+.test-toggle{display:flex;gap:10px;align-items:center;margin-top:12px;color:var(--mute);font-size:calc(12px * var(--ui-scale));line-height:1.4}
+.test-toggle input{width:20px;height:20px;flex-shrink:0}
+.btn-cam.alt{flex:0 1 auto;min-width:0;border-style:dashed;background:transparent}
+.shot.add.file .plus{font-size:calc(18px * var(--ui-scale))}
+#fulfillModal .sheet{max-height:92vh;overflow:auto}
+#fulfillModal .cp-shots{margin:6px 0 10px}
 </style>
 </head>
 <body>
@@ -508,7 +532,9 @@ label.shot.add{cursor:pointer}
   </div>
 </header>
 
+<div id="testRibbon" class="test-ribbon hidden">🧪 ТЕСТОВЕ ПРИЙМАННЯ — запис в окремий аркуш, не в журнал</div>
 <div class="shell">
+  <div id="serverWarn" class="server-warn hidden"></div>
 
   <section class="panel">
     <div class="scan"><i></i></div>
@@ -524,6 +550,12 @@ label.shot.add{cursor:pointer}
     <div class="rim" id="gateRim"></div>
   </section>
 
+  <section class="panel hidden" id="pendingPanel"><div class="pad">
+    <div class="eyebrow">Очікують документа <b id="pendingCount"></b></div>
+    <div class="hint">Умовно прийняті позиції. Натисніть, щоб додати документ (фото чи PDF) і закрити умову.</div>
+    <div id="pendingList"></div>
+  </div></section>
+
   <section class="panel"><div class="pad">
     <div class="eyebrow">Накладна</div>
     <div class="row">
@@ -532,11 +564,14 @@ label.shot.add{cursor:pointer}
         <label class="btn-cam">📷 Сфотографувати накладну
           <input type="file" accept="image/*" capture="environment" class="hidden" id="inv-photo" onchange="onInvoiceShot(this)">
         </label>
+        <label class="btn-cam alt">📎 Файл / PDF
+          <input type="file" accept="image/*,application/pdf" class="hidden" id="inv-file" data-file="1" onchange="onInvoiceShot(this)">
+        </label>
         <button type="button" class="btn-same" id="invSameBtn" onclick="openSameInvoice()">Та сама накладна</button>
       </div>
       <div class="inv-status" id="invStatus"></div>
       <div class="inv-preview hidden" id="invPreview"><img alt="Накладна"><button type="button" class="x" onclick="clearInvoice()" title="Прибрати фото">✕</button></div>
-      <div class="hint">Має бути видно номер документа і всі рядки. ШІ заповнить шапку і позиції — вам лишиться перевірити й підтвердити. Що зміните — запишеться як «було → стало».</div>
+      <div class="hint">Має бути видно номер документа і всі рядки. Можна сфотографувати або додати файл — фото з галереї чи PDF з пошти. ШІ заповнить шапку і позиції — вам лишиться перевірити й підтвердити. Що зміните — запишеться як «було → стало».</div>
     </div>
     <div class="row">
       <label class="lab">Контролер</label>
@@ -604,6 +639,7 @@ label.shot.add{cursor:pointer}
   <section class="panel"><div class="pad">
     <div class="eyebrow">Коментар до приймання</div>
     <textarea class="field" id="inc-comment" placeholder="Номер пломби, що саме не так, дії за результатом..."></textarea>
+    <label class="test-toggle"><input type="checkbox" id="testMode"> 🧪 Тестове приймання — запис в окремий аркуш «Вхідний контроль ТЕСТ», не в журнал</label>
   </div></section>
 
 </div>
@@ -632,6 +668,22 @@ label.shot.add{cursor:pointer}
     <p>Накладні, розпізнані сьогодні на цьому пристрої. Рядки, прийняті раніше, будуть позначені як «не приймаємо».</p>
     <div id="sameInvoiceList"></div>
     <div class="acts"><button class="act-no" onclick="closeModal('sameInvoiceModal')">Назад</button></div>
+  </div>
+</div>
+
+<div id="fulfillModal" class="modal hidden">
+  <div class="sheet">
+    <h2>Закрити умову</h2>
+    <div id="fulfillInfo" class="rev"></div>
+    <label class="lab">📄 Документ — фото або PDF, до 6 сторінок</label>
+    <div class="cp-shots" id="fulfillShots"></div>
+    <div class="ai-box" id="fulfillAi"></div>
+    <textarea class="field" id="fulfillComment" rows="2" placeholder="Коментар (обовʼязково, якщо закриваєте без документа)"></textarea>
+    <div id="fulfillStatus" class="hint"></div>
+    <div class="acts">
+      <button class="act-no" onclick="closeModal('fulfillModal')">Назад</button>
+      <button class="act-go" id="fulfillBtn">Закрити умову</button>
+    </div>
   </div>
 </div>
 
@@ -697,6 +749,7 @@ label.shot.add{cursor:pointer}
             document.getElementById('sessionName').textContent = name;
             const tel = document.getElementById('telEmp');
             if (tel) tel.textContent = session ? session.journalName : 'не увійшли';
+            if (session && session.token && typeof loadPending === 'function') setTimeout(loadPending, 300);
         });
         document.getElementById('logoutBtn').addEventListener('click', function () { QC.auth.logout(); });
 
@@ -1329,10 +1382,9 @@ label.shot.add{cursor:pointer}
         const STATE_TTL_MS = 12 * 60 * 60 * 1000;
         const INVOICES_KEY = 'qc_invoices_today_v1';
 
-        // Сторінка новіша за сервер (бекенд < 3.2.0 не знає позицій): тоді кожна позиція
-        // йде окремим записом старого формату — дані не губляться, просто листів буде N.
-        const NEW_SERVER = '3.2.0';
-        let serverState = '';      // 'new' — нові дії відповіли; 'old' — сервер їх не знає
+        // Сервер, з яким сторінка працює повністю (рішення по позиціях, умовне приймання, тестовий режим).
+        // Старіший сервер запис прийме, але нових полів не збереже — тоді попередження вгорі сторінки.
+        const MIN_SERVER = '3.4.0';
         function verLt(a, b) {
             const x = String(a).split('.').map(n => parseInt(n, 10) || 0), y = String(b).split('.').map(n => parseInt(n, 10) || 0);
             for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) < (y[i] || 0);
@@ -1342,20 +1394,15 @@ label.shot.add{cursor:pointer}
             const info = QC.catalog.info ? QC.catalog.info() : {};
             return String((info && info.serverVersion) || '').replace(/^v/i, '');
         }
-        function serverIsOld() {
-            if (serverState) return serverState === 'old';
-            const v = catalogVersion();
-            return /^\d+\.\d+/.test(v) && verLt(v, NEW_SERVER);
-        }
-        // Версію з 3.3.0 сервер повертає в кожній відповіді нових дій; 3.2.0 — ні
         let serverVer = '';
-        function noteVersion(r) { if (r && r.version) serverVer = String(r.version); }
-        function serverHasCommonDocs() {
-            const v = serverVer || (serverState === 'new' ? '3.2.0' : catalogVersion());
-            return !/^\d+\.\d+/.test(v) || !verLt(v, '3.3.0');
+        function noteVersion(r) { if (r && r.version) { serverVer = String(r.version); renderServerWarn(); } }
+        function serverOutdated() { const v = serverVer || catalogVersion(); return /^\d+\.\d+/.test(v) && verLt(v, MIN_SERVER) ? v : ''; }
+        function renderServerWarn() {
+            const el = $('serverWarn'), v = serverOutdated();
+            if (!el) return;
+            el.classList.toggle('hidden', !v);
+            el.textContent = v ? '⚠️ Сервер v' + v + ' старіший за ' + MIN_SERVER + ': рішення по позиціях, умови й тестовий режим не збережуться. Повідомте адміністратора.' : '';
         }
-        function noteServer(err) { if (err && err.code === 'UNKNOWN_TYPE') { serverState = 'old'; return true; } return false; }
-        const OLD_SERVER_TEXT = 'сервер ще не оновлено до ' + NEW_SERVER;
 
         function esc(v) { return String(v === null || v === undefined ? '' : v).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch])); }
         function uid() { return (QC.uid ? QC.uid() : Date.now().toString(36) + Math.random().toString(36).slice(2)); }
@@ -1386,7 +1433,8 @@ label.shot.add{cursor:pointer}
                 transport: { check: '', photos: [] },
                 positions: [], comment: '', suggest: { rawBatchNext: null, today: '' }, matching: 'idle', matchError: '', matchStartedAt: 0,
                 // спільне для всіх позицій
-                docsMode: 'each', commonDocs: [], common: { package: '', docs: '' }, commonAi: { docs: null }, commonTouched: {}
+                docsMode: 'each', commonDocs: [], common: { package: '', docs: '' }, commonAi: { docs: null }, commonTouched: {},
+                test: false             // тестове приймання — окремий аркуш, не журнал
             };
         }
         function newPosition(lineIndex, line) {
@@ -1396,7 +1444,8 @@ label.shot.add{cursor:pointer}
                 category: '', product: '', batch: '', quantity: q, prodDate: '', expDate: '', mBatch: '', expNote: '',
                 checks: { package: '', marking: '', docs: '', organoleptic: '' }, comment: '',
                 marking: [], docs: [], cp: { package: [], organoleptic: [] },
-                ai: line ? { quantity: q || null } : {}, touched: {}, matchConfidence: '', check: emptyCheck()
+                ai: line ? { quantity: q || null } : {}, touched: {}, matchConfidence: '', check: emptyCheck(),
+                decision: '', decisionTouched: false, condition: '', conditionDue: ''
             };
         }
         let S = newState();
@@ -1496,11 +1545,30 @@ label.shot.add{cursor:pointer}
         // ==========================================================
         //  НАКЛАДНА
         // ==========================================================
+        // Документ (накладна, документ якості) — з камери АБО файлом: фото з галереї чи PDF з пошти.
+        // Для файлу «щойно зроблене» не вимагаємо: сертифікати й накладні часто приходять PDF-кою.
+        const PDF_MAX_BYTES = 8 * 1024 * 1024;
+        const PDF_THUMB = 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96"><rect width="96" height="96" rx="10" fill="#1e293b"/><text x="48" y="58" font-size="26" text-anchor="middle" fill="#f87171" font-family="Arial" font-weight="700">PDF</text></svg>');
+        const DOC_FILE_KINDS = ['docs', 'common-docs', 'fulfill-docs'];
+        function docFromFile(file, label, fromFile) {
+            if (file.type === 'application/pdf' || /\.pdf$/i.test(file.name || '')) {
+                if (file.size > PDF_MAX_BYTES) return Promise.reject(new Error('PDF завеликий (' + (file.size / 1048576).toFixed(1) + ' МБ), максимум 8 МБ'));
+                return new Promise((resolve, reject) => {
+                    const rd = new FileReader();
+                    rd.onload = () => resolve({ name: String(label || 'document').replace(/[^\wа-яіїєґА-ЯІЇЄҐ.-]+/g, '_') + '.pdf', type: 'application/pdf',
+                        data: String(rd.result).replace(/^data:[^;,]*;/, 'data:application/pdf;'), kind: 'document', pdf: true, takenAt: new Date().toISOString() });
+                    rd.onerror = () => reject(new Error('Не вдалося прочитати PDF'));
+                    rd.readAsDataURL(file);
+                });
+            }
+            return QC.snapshot(file, { kind: 'document', label: label, maxAgeMs: fromFile ? 0 : undefined });
+        }
         function onInvoiceShot(input) {
             const file = input.files && input.files[0];
+            const fromFile = input.dataset && input.dataset.file === '1';
             input.value = '';
             if (!file || !QC.auth.require()) return;
-            QC.snapshot(file, { kind: 'document', label: 'Накладна' }).then(photo => {
+            docFromFile(file, 'Накладна', fromFile).then(photo => {
                 invoicePhoto = photo;
                 S.invoice = { state: 'recognizing', id: '', photoLink: '', info: null, error: '', startedAt: Date.now() };
                 renderInvoice(); renderGate(); saveState();
@@ -1552,7 +1620,7 @@ label.shot.add{cursor:pointer}
             S.matching = 'running'; S.matchStartedAt = Date.now(); renderInvoice(); S.positions.forEach(fillCard);
             const started = S.matchStartedAt;
             QC.request('matchInvoiceLines', { invoiceId: id }, 60000).then(r => {
-                serverState = 'new'; noteVersion(r);
+                noteVersion(r);
                 if (S.invoice.id !== id) return;
                 applyMatches(r.matches || []);
                 S.matching = 'done';
@@ -1562,7 +1630,7 @@ label.shot.add{cursor:pointer}
                 S.positions.forEach(p => scheduleCheck(p));
             }).catch(err => {
                 if (S.invoice.id !== id) return;
-                S.matching = 'failed'; S.matchError = noteServer(err) ? OLD_SERVER_TEXT : ((err && err.message) || 'збій');
+                S.matching = 'failed'; S.matchError = (err && err.message) || 'збій';
                 renderInvoice(); S.positions.forEach(fillAi);
             });
         }
@@ -1634,7 +1702,7 @@ label.shot.add{cursor:pointer}
         // Спільний документ вантажить на сервер перша перевірка; решта чекають її і шлють уже посилання
         let commonUpload = null;
         function runCheck(p) {
-            if (!checkReady(p) || serverState === 'old') return Promise.resolve();
+            if (!checkReady(p)) return Promise.resolve();
             const sig = checkSig(p);
             if (p.check.state === 'done' && p.check.sig === sig) return Promise.resolve();
             if (p.check.state === 'running') return p.check.promise;
@@ -1651,7 +1719,7 @@ label.shot.add{cursor:pointer}
                     invoiceId: S.invoice.id || '', lineIndex: p.lineIndex, position: idx, product: p.product, commonDoc: common,
                     prodDate: p.prodDate, expDate: p.expDate, docsAbsent: docsAbsent(p), marking: refs(marking), docs: refs(docs)
                 }, 90000).then(r => {
-                    serverState = 'new'; noteVersion(r);
+                    noteVersion(r);
                     marking.forEach((ph, i) => { if (!ph.link && r.marking && r.marking[i]) ph.link = r.marking[i]; });
                     docs.forEach((ph, i) => { if (!ph.link && r.docs && r.docs[i]) ph.link = r.docs[i]; });
                     // Фото вже на сервері, а ШІ впав (3.3.1+): наступна спроба піде з посиланнями
@@ -1662,7 +1730,7 @@ label.shot.add{cursor:pointer}
                     if (S.positions.includes(p)) announceDone(S.positions.indexOf(p) + 1, r.check.status === 'ok' ? 'ok' : (r.check.status === 'mismatch' ? 'mismatch' : 'warn'), p.check.secs);
                 });
             }).catch(err => {
-                p.check = noteServer(err) ? emptyCheck() : Object.assign(emptyCheck(), { state: 'failed', sig: sig, error: (err && err.message) || 'збій' });
+                p.check = Object.assign(emptyCheck(), { state: 'failed', sig: sig, error: (err && err.message) || 'збій' });
             }).then(() => {
                 if (commonUpload === prom) commonUpload = null;
                 if (!S.positions.includes(p)) return;
@@ -1794,7 +1862,7 @@ label.shot.add{cursor:pointer}
             st.innerHTML = html; st.className = 'inv-status' + (mood ? ' ' + mood : '');
             box.classList.toggle('ok', inv.state === 'ready'); box.classList.toggle('busy', inv.state === 'recognizing'); box.classList.toggle('bad', inv.state === 'failed');
             const prev = $('invPreview');
-            if (invoicePhoto) { prev.querySelector('img').src = invoicePhoto.data; prev.classList.remove('hidden'); }
+            if (invoicePhoto) { prev.querySelector('img').src = invoicePhoto.pdf ? PDF_THUMB : invoicePhoto.data; prev.classList.remove('hidden'); }
             else { prev.querySelector('img').removeAttribute('src'); prev.classList.add('hidden'); }
             fillHeader();
         }
@@ -1822,7 +1890,7 @@ label.shot.add{cursor:pointer}
         // поки контролер у камері, замінила б поле вибору файлу — і знімок загубився б
         function renderStrip(box, list, kind, key, need, max) {
             if (!box) return;
-            const sig = list.map(x => (x.id || x.link) + (x.thumb || x.data ? '+' : '')).join('|') + '#' + (need ? 1 : 0) + '#' + (max || MAX_SHOTS);
+            const sig = kind + '#' + list.map(x => (x.id || x.link) + (x.thumb || x.data ? '+' : '')).join('|') + '#' + (need ? 1 : 0) + '#' + (max || MAX_SHOTS);
             if (box.dataset.sig === sig) return;
             box.dataset.sig = sig;
             let html = '';
@@ -1833,6 +1901,10 @@ label.shot.add{cursor:pointer}
             if (list.length < (max || MAX_SHOTS)) {
                 html += '<label class="shot add' + (need ? ' need' : '') + '"><span class="plus">📷</span>' + (list.length ? 'ще' : 'фото') +
                     '<input type="file" accept="image/*" capture="environment" class="hidden" data-photo-input="' + kind + '"' + (key ? ' data-key="' + key + '"' : '') + '></label>';
+                if (DOC_FILE_KINDS.indexOf(kind) !== -1) {
+                    html += '<label class="shot add file' + (need ? ' need' : '') + '"><span class="plus">📎</span>файл / PDF' +
+                        '<input type="file" accept="image/*,application/pdf" class="hidden" data-photo-input="' + kind + '" data-file="1"' + (key ? ' data-key="' + key + '"' : '') + '></label>';
+                }
             }
             box.innerHTML = html;
         }
@@ -1868,13 +1940,22 @@ label.shot.add{cursor:pointer}
                 (commonMode()
                     ? '<div class="row"><div class="common-note">📄 Документ якості — один на всі позиції: фото і позначка «Документи» у блоці «Спільне для всіх позицій».</div></div>'
                     : '<div class="row"><label class="lab">📷 Документ якості <span class="req">*</span></label><div class="cp-shots" data-strip="docs"></div>' +
-                      '<div class="hint" data-hint="docs">Сертифікат / посвідчення якості, до 3 сторінок. Немає документа — позначте нижче «❌ Відсутні».</div><div class="same-docs" data-same></div></div>') +
+                      '<div class="hint" data-hint="docs">Сертифікат / посвідчення якості, до 3 сторінок. Немає документа — позначте нижче «❌ Відсутні».</div></div>') +
                 '<div class="ai-box" data-ai></div>' +
                 '<div class="row duo"><div><label class="lab">Вироблено <span data-tag="prodDate"></span></label><input class="field mono" type="date" data-f="prodDate"></div>' +
                 '<div><label class="lab">Придатний до <span data-tag="expDate"></span></label><input class="field mono" type="date" data-f="expDate"><div class="hint" data-hint="exp"></div></div></div>' +
+                '<div class="shelf" data-shelf></div>' +
                 POS_CPS.filter(name => !(name === 'docs' && commonMode())).map(name => '<div class="cp"><div class="cp-h"><span class="cp-t">' + CP[name].label + ' <span class="req">*</span></span><span data-tag="' + name + '"></span></div>' +
                     cpButtons(name, p.checks[name], k) + (name === 'package' ? '<div class="hint" data-hint="package"></div>' : '') +
                     (name === 'package' || name === 'organoleptic' ? '<div class="cp-shots-wrap"><div class="cp-shots" data-strip="cp-' + name + '"></div></div>' : '') + '</div>').join('') +
+                '<div class="cp dec"><div class="cp-h"><span class="cp-t">Рішення <span class="req">*</span></span><span class="dec-auto" data-hint="decision"></span></div>' +
+                    '<div class="cp-opts" data-dec data-key="' + k + '">' +
+                    '<button type="button" class="pass" data-val="accepted"><span class="dot"></span><span>Прийнято</span></button>' +
+                    '<button type="button" class="warn" data-val="conditional"><span class="dot"></span><span>Умовно</span></button>' +
+                    '<button type="button" class="fail" data-val="returned"><span class="dot"></span><span>Повернення</span></button></div>' +
+                    '<div class="dec-cond hidden" data-cond><input class="field" data-f="condition" placeholder="Що чекаємо: документ якості, довезення…">' +
+                    '<div class="dec-due"><span>виконати до</span><input class="field mono" type="date" data-f="conditionDue"></div></div>' +
+                    '<div class="dec-recl hidden" data-recl><button type="button" class="btn-recl" data-act="reclamation">📝 Оформити рекламацію</button></div></div>' +
                 '<div class="row" style="margin-top:12px"><textarea class="field" data-f="comment" rows="2" placeholder="Коментар до позиції (за потреби)"></textarea></div>' +
                 '</div></section>';
         }
@@ -1955,7 +2036,13 @@ label.shot.add{cursor:pointer}
             if (!el) return;
             if (p.excluded) { const r = el.querySelector('[data-f="excludeReason"]'); if (r && document.activeElement !== r) r.value = p.excludeReason || ''; return; }
             const set = (f, v) => { const i = el.querySelector('[data-f="' + f + '"]'); if (i && document.activeElement !== i && i.value !== (v || '')) i.value = v || ''; };
-            ['product', 'quantity', 'batch', 'prodDate', 'expDate', 'comment'].forEach(f => set(f, p[f]));
+            syncDecision(p);                    // спершу пропозиція рішення — тоді поля умови вже заповнені
+            ['product', 'quantity', 'batch', 'prodDate', 'expDate', 'comment', 'condition', 'conditionDue'].forEach(f => set(f, p[f]));
+            fillShelf(p, el);
+            el.querySelectorAll('.cp-opts[data-dec] button').forEach(b => b.classList.toggle('on', b.dataset.val === p.decision));
+            el.querySelector('[data-cond]').classList.toggle('hidden', p.decision !== 'conditional');
+            el.querySelector('[data-recl]').classList.toggle('hidden', !(p.decision === 'returned' || hasRed(p)));
+            el.querySelector('[data-hint="decision"]').textContent = p.decision && !p.decisionTouched ? 'запропоновано' : '';
             el.querySelectorAll('.segs[data-seg="category"] button').forEach(b => b.classList.toggle('on', b.dataset.val === p.category));
             const dl = el.querySelector('datalist');
             if (dl && dl.dataset.cat !== p.category) {
@@ -1976,16 +2063,70 @@ label.shot.add{cursor:pointer}
                 renderStrip(el.querySelector('[data-strip="docs"]'), p.docs, 'docs', p.key, !p.docs.length && !docsAbsent(p));
                 el.querySelector('[data-hint="docs"]').classList.toggle('done', docsAbsent(p));
                 if (docsAbsent(p)) el.querySelector('[data-hint="docs"]').textContent = 'Документа якості немає — фото не потрібне, у звірці буде «❌ документ якості відсутній».';
-                const others = S.positions.filter(o => o !== p && !o.excluded && o.docs.length);
-                el.querySelector('[data-same]').innerHTML = !p.docs.length && others.length
-                    ? '↺ той самий документ, що в позиції: ' + others.map(o => '<button type="button" data-act="same-docs" data-from="' + o.key + '">' + (S.positions.indexOf(o) + 1) + '</button>').join('')
-                    : '';
             }
             ['package', 'organoleptic'].forEach(n => renderStrip(el.querySelector('[data-strip="cp-' + n + '"]'), p.cp[n], 'cp-' + n, p.key, false));
             const pk = el.querySelector('[data-hint="package"]');
             if (pk) pk.textContent = S.common.package && !p.touched.package && p.checks.package === S.common.package ? 'Позначено для всіх позицій' : '';
             fillAi(p);
         }
+        // ---------- залишок терміну придатності: пороги 2/3, 1/2, 1/3 ----------
+        function shelfOf(p) {
+            const iso = v => { const m = String(v || '').match(/^(\d{4})-(\d{2})-(\d{2})$/); return m ? Date.UTC(+m[1], +m[2] - 1, +m[3]) : null; };
+            const e = iso(p.expDate);
+            if (e === null) return { text: '', level: '' };
+            const left = e - iso(todayISO());
+            if (left <= 0) return { text: '❌ термін придатності минув', level: 'bad' };
+            const pr = iso(p.prodDate);
+            if (pr === null || e - pr <= 0) return { text: 'до кінця терміну ' + Math.round(left / 864e5) + ' дн.', level: '' };
+            const f = Math.min(1, left / (e - pr)), pct = Math.round(f * 100) + '%';
+            if (f < 1 / 3) return { text: '❌ лишилось ' + pct + ' терміну (менше 1/3)', level: 'bad' };
+            if (f < 1 / 2) return { text: '⚠️ лишилось ' + pct + ' терміну (менше 1/2)', level: 'warn' };
+            if (f < 2 / 3) return { text: 'ℹ️ лишилось ' + pct + ' терміну (менше 2/3)', level: 'info' };
+            return { text: '✅ лишилось ' + pct + ' терміну', level: 'ok' };
+        }
+        function fillShelf(p, el) {
+            const box = el && el.querySelector('[data-shelf]');
+            if (!box) return;
+            const sh = shelfOf(p);
+            box.textContent = sh.text; box.className = 'shelf' + (sh.level ? ' ' + sh.level : '');
+        }
+
+        // ---------- рішення по позиції ----------
+        function plusDaysIso(n) { const d = new Date(); d.setDate(d.getDate() + n); return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()); }
+        function hasRed(p) { return POS_CPS.some(n => String(p.checks[n]).indexOf('❌') === 0) || (p.check.state === 'done' && p.check.status === 'mismatch'); }
+        // Пропозиція, поки контролер сам не обрав: усе ✅ → «Прийнято»; немає лише документа → «Умовно» (чекаємо документ, 3 дні);
+        // будь-яка інша проблема (пакування, маркування, органолептика, термін < 1/3) — вирішує людина
+        function autoDecision(p) {
+            if (POS_CPS.some(n => !p.checks[n])) return {};
+            const bad = ['package', 'marking', 'organoleptic'].some(n => String(p.checks[n]).indexOf('❌') === 0) || shelfOf(p).level === 'bad';
+            if (bad) return {};
+            if (String(p.checks.docs).indexOf('❌') === 0) return { decision: 'conditional', condition: 'очікується документ якості', conditionDue: plusDaysIso(3) };
+            return { decision: 'accepted' };
+        }
+        function syncDecision(p) {
+            if (p.decisionTouched) return;
+            const a = autoDecision(p);
+            p.decision = a.decision || ''; p.condition = a.condition || ''; p.conditionDue = a.conditionDue || '';
+        }
+        function openReclamation(p) {
+            const n = S.positions.indexOf(p) + 1;
+            const bad = POS_CPS.filter(c => String(p.checks[c]).indexOf('❌') === 0).map(c => CP[c].label + ': ' + p.checks[c].replace(/^❌\s*/, ''));
+            const links = [].concat(p.marking, docsOf(p), p.cp.package, p.cp.organoleptic).map(x => x.link).filter(Boolean);
+            const sh = shelfOf(p);
+            const desc = [
+                'Вхідний контроль ' + (S.header.datetime ? fmtDateTime(new Date(S.header.datetime)) : '') + ', накладна № ' + S.header.docNum + ', позиція ' + n + '.',
+                'Товар: ' + p.product + (p.quantity ? ', кількість ' + p.quantity : '') + (p.mBatch ? ', партія виробника ' + p.mBatch : '') + '.',
+                bad.length ? 'Невідповідності: ' + bad.join('; ') + '.' : '',
+                p.check.state === 'done' && p.check.status !== 'ok' ? 'Звірка документів ШІ: ' + p.check.text : '',
+                sh.level === 'bad' || sh.level === 'warn' ? 'Термін придатності: ' + sh.text.replace(/^\S+\s/, '') + '.' : '',
+                p.comment ? 'Коментар: ' + p.comment : '',
+                links.length ? 'Фото: ' + links.join(' ') : ''
+            ].filter(Boolean).join('\n');
+            const q = new URLSearchParams({ from: 'incoming', supplier: S.header.supplier, product: p.product, batch: p.mBatch || p.batch,
+                date: (S.header.datetime || '').slice(0, 10), doc: S.header.docNum, desc: desc });
+            window.open('QC_Reclamations.html#' + q.toString(), '_blank');
+        }
+
         function fillProductHint(p, el) {
             const ph = el && el.querySelector('[data-hint="product"]');
             if (!ph) return;
@@ -2001,8 +2142,7 @@ label.shot.add{cursor:pointer}
             if (!box) return;
             const c = p.check;
             let cls = '', html = '';
-            if (serverState === 'old' && c.state !== 'done') { cls = 'warn'; html = '⚠️ ' + esc(OLD_SERVER_TEXT) + ': ШІ звірить документи вже після запису (черга сервера). «Маркування» і «Документи» позначте самі.'; }
-            else if (c.state === 'running') { cls = 'busy'; html = 'ШІ перевіряє маркування і ' + (commonMode() ? 'спільний документ' : 'документ якості') + '… ' + since(c.startedAt || Date.now()) + ' <span class="muted">(зазвичай 15–30 с)</span>'; }
+            if (c.state === 'running') { cls = 'busy'; html = 'ШІ перевіряє маркування і ' + (commonMode() ? 'спільний документ' : 'документ якості') + '… ' + since(c.startedAt || Date.now()) + ' <span class="muted">(зазвичай 15–30 с)</span>'; }
             else if (c.state === 'done') {
                 cls = c.status === 'ok' ? 'ok' : (c.status === 'warn' ? 'warn' : 'bad');
                 const head = c.secs !== undefined
@@ -2020,7 +2160,7 @@ label.shot.add{cursor:pointer}
             box.className = 'ai-box' + (cls ? ' ' + cls : '');
             box.innerHTML = html;
         }
-        function renderAll() { renderInvoice(); renderPositions(); renderGate(); $('inc-comment').value = S.comment || ''; }
+        function renderAll() { renderInvoice(); renderPositions(); renderGate(); $('inc-comment').value = S.comment || ''; applyTestMode(); }
         function commonMissing() {
             if (!commonMode()) return [];
             const m = [];
@@ -2037,6 +2177,9 @@ label.shot.add{cursor:pointer}
             if (!p.marking.length) m.push('фото маркування');
             if (!commonMode() && !p.docs.length && !docsAbsent(p)) m.push('фото документа якості');
             POS_CPS.forEach(n => { if (n === 'docs' && commonMode()) return; if (!p.checks[n]) m.push(CP[n].label.toLowerCase()); });
+            syncDecision(p);
+            if (!p.decision) m.push('рішення');
+            else if (p.decision === 'conditional' && !String(p.condition).trim()) m.push('що чекаємо (умова)');
             return m;
         }
         let lastVerdict = null;
@@ -2048,7 +2191,7 @@ label.shot.add{cursor:pointer}
             let ready = 0, running = 0;
             list.forEach(p => {
                 const n = S.positions.indexOf(p) + 1;
-                const bad = POS_CPS.some(c => String(p.checks[c]).indexOf('❌') === 0) || (p.check.state === 'done' && p.check.status === 'mismatch');
+                const bad = POS_CPS.some(c => String(p.checks[c]).indexOf('❌') === 0) || (p.check.state === 'done' && p.check.status === 'mismatch') || p.decision === 'returned';
                 const done = !posMissing(p).length;
                 if (done) ready++;
                 if (p.check.state === 'running') running++;
@@ -2056,6 +2199,9 @@ label.shot.add{cursor:pointer}
                 POS_CPS.forEach(c => { if (String(p.checks[c]).indexOf('❌') === 0) flags.push('П' + n + ' · ' + CP[c].label.split(' ')[0].toLowerCase() + ' ❌'); });
                 if (p.check.state === 'done' && p.check.status !== 'ok') flags.push('П' + n + ' · ШІ: ' + p.check.text.slice(0, 60));
                 if (articleMismatch(p)) flags.push('П' + n + ' · артикул ⚠️');
+                const sh = shelfOf(p);
+                if (sh.level === 'bad') flags.push('П' + n + ' · термін ❌'); else if (sh.level === 'warn') flags.push('П' + n + ' · термін ⚠️');
+                if (p.decision === 'returned') flags.push('П' + n + ' · повернення'); else if (p.decision === 'conditional') flags.push('П' + n + ' · умовно');
             });
             rail.innerHTML = segs.map(s => '<div class="seg' + (s.cls ? ' ' + s.cls : '') + '"><i>' + esc(s.tag) + '</i></div>').join('');
             const word = $('verdictWord'), meta = $('verdictMeta'), rim = $('gateRim'), send = $('mainSend');
@@ -2070,7 +2216,7 @@ label.shot.add{cursor:pointer}
             lastVerdict = verdict;
             send.disabled = S.invoice.state === 'none' && !S.positions.length;
             send.className = 'send' + (anyBad ? ' bad' : '');
-            send.textContent = send.disabled ? 'Сфотографуйте накладну' : 'Відправити · ' + list.length + ' поз.';
+            send.textContent = (send.disabled ? 'Сфотографуйте накладну' : 'Відправити · ' + list.length + ' поз.') + (S.test ? ' · ТЕСТ' : '');
             $('gateFlags').innerHTML = flags.slice(0, 8).map((t, i) => '<span class="flag" style="animation-delay:' + (i * 0.05) + 's">' + esc(t) + '</span>').join('');
         }
 
@@ -2079,6 +2225,7 @@ label.shot.add{cursor:pointer}
         // ==========================================================
         function photoListOf(p, kind) {
             if (kind === 'transport') return S.transport.photos;
+            if (kind === 'fulfill-docs') return F ? F.docs : [];
             if (kind === 'common-docs') return S.commonDocs;
             if (kind === 'marking') return p.marking;
             if (kind === 'docs') return p.docs;
@@ -2086,20 +2233,24 @@ label.shot.add{cursor:pointer}
         }
         function photoLabel(p, kind, n) {
             const pos = p ? 'П' + (S.positions.indexOf(p) + 1) + ' ' + String(p.product || (p.line && p.line['назва']) || '').slice(0, 40) + ' · ' : '';
+            if (kind === 'fulfill-docs') return 'Документ до умови · ' + String(F && F.item ? F.item.product : '').slice(0, 40) + ', стор. ' + n;
             const name = { transport: 'Транспорт', marking: 'Маркування', docs: 'Документ якості', 'common-docs': 'Документ якості (один на всі позиції)', 'cp-package': 'Пакування', 'cp-organoleptic': 'Органолептика' }[kind];
             return pos + name + (kind === 'marking' || kind === 'docs' || kind === 'common-docs' ? ', стор. ' + n : '');
         }
         document.addEventListener('change', e => {
             const t = e.target;
             if (!t.matches || !t.matches('input[data-photo-input]')) return;
-            const kind = t.dataset.photoInput, p = t.dataset.key ? posByKey(t.dataset.key) : null, file = t.files && t.files[0];
+            const kind = t.dataset.photoInput, p = t.dataset.key ? posByKey(t.dataset.key) : null, file = t.files && t.files[0], fromFile = t.dataset.file === '1';
             t.value = '';
             if (!file || !QC.auth.require()) return;
-            const list = photoListOf(p, kind), max = kind === 'common-docs' ? MAX_COMMON_DOCS : MAX_SHOTS;
+            const list = photoListOf(p, kind), max = kind === 'common-docs' || kind === 'fulfill-docs' ? MAX_COMMON_DOCS : MAX_SHOTS;
             if (list.length >= max) { showToast('Максимум ' + max + ' фото', true); return; }
-            QC.snapshot(file, { kind: (kind === 'marking' || kind === 'docs' || kind === 'common-docs') ? 'document' : 'photo', label: photoLabel(p, kind, list.length + 1) }).then(photo => {
-                photo.id = uid(); photo.thumb = photo.data;
+            const label = photoLabel(p, kind, list.length + 1);
+            (DOC_FILE_KINDS.indexOf(kind) !== -1 ? docFromFile(file, label, fromFile)
+                : QC.snapshot(file, { kind: kind === 'marking' ? 'document' : 'photo', label: label })).then(photo => {
+                photo.id = uid(); photo.thumb = photo.pdf ? PDF_THUMB : photo.data;
                 list.push(photo);
+                if (kind === 'fulfill-docs') { renderFulfill(); runFulfillCheck(); return; }
                 if (kind === 'common-docs') { renderCommon(); active().forEach(scheduleCheck); }
                 else if (p) { fillCard(p); scheduleCheck(p); } else fillHeader();
                 renderGate(); saveState();
@@ -2110,6 +2261,7 @@ label.shot.add{cursor:pointer}
             if (rm) {
                 const p = rm.dataset.key ? posByKey(rm.dataset.key) : null;
                 photoListOf(p, rm.dataset.photoRemove).splice(Number(rm.dataset.i), 1);
+                if (rm.dataset.photoRemove === 'fulfill-docs') { renderFulfill(); runFulfillCheck(); return; }
                 if (rm.dataset.photoRemove === 'common-docs') { syncCommonDocs(); renderCommon(); S.positions.forEach(fillCard); active().forEach(scheduleCheck); }
                 else if (p) { fillCard(p); scheduleCheck(p); } else fillHeader();
                 renderGate(); saveState();
@@ -2118,6 +2270,18 @@ label.shot.add{cursor:pointer}
             const cpBtn = e.target.closest && e.target.closest('.cp-opts button');
             if (cpBtn) {
                 const box = cpBtn.parentElement, name = box.dataset.cp, val = cpBtn.dataset.val;
+                if (box.hasAttribute('data-dec')) {
+                    const p = posByKey(box.dataset.key);
+                    if (!p) return;
+                    p.decision = p.decision === val ? '' : val; p.decisionTouched = true;
+                    if (p.decision === 'conditional') {
+                        if (!p.condition) p.condition = String(p.checks.docs).indexOf('❌') === 0 ? 'очікується документ якості' : '';
+                        if (!p.conditionDue) p.conditionDue = plusDaysIso(3);
+                    }
+                    fillCard(p); renderGate(); saveState();
+                    if (p.decision === 'conditional' && !p.condition) { const inp = cardOf(p).querySelector('[data-f="condition"]'); if (inp) inp.focus(); }
+                    return;
+                }
                 if (name === 'transport') { S.transport.check = S.transport.check === val ? '' : val; segState('transport', S.transport.check); }
                 else if (box.dataset.all) {
                     if (name === 'package') { S.common.package = S.common.package === val ? '' : val; applyBulkPackage(); }
@@ -2154,10 +2318,7 @@ label.shot.add{cursor:pointer}
             if (a === 'exclude') { p.excluded = true; assignBatches(); syncCommonDocs(); renderPositions(); }
             else if (a === 'restore') { p.excluded = false; p.excludeReason = ''; applyBulkPackage(); syncCommonDocs(); assignBatches(); renderPositions(); scheduleCheck(p); }
             else if (a === 'remove') { S.positions.splice(S.positions.indexOf(p), 1); assignBatches(); renderPositions(); }
-            else if (a === 'same-docs') {
-                const from = posByKey(act.dataset.from);
-                if (from) { p.docs = from.docs.map(x => Object.assign({}, x, { id: x.id ? x.id + '~' + p.key : undefined })); fillCard(p); scheduleCheck(p); }
-            }
+            else if (a === 'reclamation') { openReclamation(p); return; }
             renderGate(); saveState();
         });
         $('positions').addEventListener('input', e => {
@@ -2167,6 +2328,8 @@ label.shot.add{cursor:pointer}
             if (!p) return;
             p[f] = t.value;
             if (f !== 'comment' && f !== 'excludeReason') p.touched[f] = true;
+            if (f === 'condition' || f === 'conditionDue') p.decisionTouched = true;
+            if (f === 'prodDate' || f === 'expDate') { fillShelf(p, card); if (!p.decisionTouched) fillCard(p); }
             if (f === 'batch' || f === 'quantity' || f === 'prodDate' || f === 'expDate' || f === 'product') {
                 const tg = card.querySelector('[data-tag="' + f + '"]'); if (tg) tg.innerHTML = aiTag(p.ai[f], p[f]);
             }
@@ -2188,6 +2351,13 @@ label.shot.add{cursor:pointer}
             saveState();
         }));
         $('inc-comment').addEventListener('input', e => { S.comment = e.target.value; saveState(); });
+        // Тестове приймання: запис в окремий аркуш «Вхідний контроль ТЕСТ», лист з [ТЕСТ], журнал і статистика чисті
+        function applyTestMode() {
+            document.body.classList.toggle('test-mode', !!S.test);
+            $('testRibbon').classList.toggle('hidden', !S.test);
+            $('testMode').checked = !!S.test;
+        }
+        $('testMode').addEventListener('change', e => { S.test = e.target.checked; applyTestMode(); renderGate(); saveState(); pending = []; renderPending(); loadPending(); });
         $('addPosBtn').addEventListener('click', () => {
             const p = newPosition(0, null);
             S.positions.push(p); applyBulkPackage(); syncCommonDocs(); assignBatches(); renderPositions(); renderGate(); saveState();
@@ -2208,7 +2378,7 @@ label.shot.add{cursor:pointer}
             });
         }
         function showWait(text) { $('waitText').innerHTML = esc(text) + ' ' + since(Date.now()); openModal('waitModal'); }
-        let pendingData = null, pendingLegacy = null;
+        let pendingData = null;
 
         async function initiateSend() {
             if (!QC.auth.require()) return;
@@ -2246,7 +2416,7 @@ label.shot.add{cursor:pointer}
 
             syncCommonDocs();
             const he = headerEdits();
-            const cm = commonMode(), useCommon = cm && serverHasCommonDocs();
+            const cm = commonMode();
             pendingData = {
                 type: 'incoming',
                 recordId: S.acceptanceId, acceptanceId: S.acceptanceId,
@@ -2261,27 +2431,23 @@ label.shot.add{cursor:pointer}
                 comment: S.comment.trim(),
                 files: photos.files,
                 docsMode: S.docsMode,
-                // один документ на всі позиції: 3.3.0 приймає його раз; 3.2.0 — лише копією в кожній позиції
-                commonDocs: useCommon && !commonDocsAbsent() ? refs(S.commonDocs) : [],
+                commonDocs: cm && !commonDocsAbsent() ? refs(S.commonDocs) : [],      // один документ на всі позиції — раз
                 positions: list.map(p => ({
                     lineIndex: p.lineIndex, product: p.product.trim(), category: p.category, batch: p.batch.trim(), quantity: p.quantity.trim(),
                     prodDate: p.prodDate, expDate: p.expDate, mBatch: p.mBatch,
                     checkPackage: p.checks.package, checkMarking: p.checks.marking, checkDocs: p.checks.docs, checkOrganoleptic: p.checks.organoleptic,
                     comment: p.comment.trim(), docsAbsent: docsAbsent(p),
-                    marking: refs(p.marking), docs: docsAbsent(p) || useCommon ? [] : refs(docsOf(p)), docsCommon: cm,
+                    marking: refs(p.marking), docs: docsAbsent(p) || cm ? [] : refs(p.docs), docsCommon: cm,
                     cpPhotos: { package: refs(p.cp.package), organoleptic: refs(p.cp.organoleptic) },
                     extraction: p.check.state === 'done' && p.check.sig === checkSig(p) ? p.check.extraction : null,
-                    edits: positionEdits(p)
-                }))
+                    edits: positionEdits(p),
+                    decision: p.decision, condition: p.decision === 'conditional' ? String(p.condition).trim() : '',
+                    conditionDue: p.decision === 'conditional' ? p.conditionDue : ''
+                })),
+                test: S.test === true
             };
-            // Запобіжник: якщо цей запис усе ж потрапить на старий сервер, він покладе зведення в рядок і повний текст у лист
-            pendingData.product = list.length + ' ' + plural(list.length, 'позиція', 'позиції', 'позицій') + ': ' + pendingData.positions.map(p => p.product).join('; ');
-            pendingData.checkTransport = S.transport.check;
-            pendingData.report = acceptanceReport(pendingData);
-            pendingLegacy = serverIsOld() ? legacyRecords(pendingData) : null;
-            const sizes = (pendingLegacy || [pendingData]).map(r => QC.checkSize(r));
-            const tooBig = sizes.find(x => !x.ok);
-            if (tooBig) { showToast('Забагато даних (~' + tooBig.mb + ' МБ). Видаліть частину фото звіту.', true); pendingData = null; pendingLegacy = null; return; }
+            const size = QC.checkSize(pendingData);
+            if (!size.ok) { showToast('Забагато даних (~' + size.mb + ' МБ). Видаліть частину фото звіту.', true); pendingData = null; return; }
             $('reportPreview').innerHTML = reviewHtml(pendingData);
             $('sendStatus').innerText = '';
             $('sendActions').style.display = 'flex';
@@ -2303,20 +2469,22 @@ label.shot.add{cursor:pointer}
                     '<div>' + POS_CPS.map(n => '<span' + mark(src.checks[n]) + '>' + esc(CP[n].label.split(' ')[0]) + ' ' + esc((src.checks[n] || '').slice(0, 2)) + '</span>').join(' · ') + '</div>' +
                     '<div' + mark(ai) + '>ШІ: ' + esc(ai) + '</div>' +
                     (articleMismatch(src) ? '<div class="warn">⚠️ артикул товару не збігається з рядком накладної</div>' : '') +
+                    (shelfOf(src).text ? '<div' + mark(shelfOf(src).text) + '>Термін: ' + esc(shelfOf(src).text) + '</div>' : '') +
+                    '<div' + mark({ accepted: '✅', conditional: '⚠️', returned: '❌' }[p.decision] || '') + '><b>Рішення: ' + esc({ accepted: '✅ Прийнято', conditional: '⚠️ Прийнято умовно', returned: '❌ Повернення' }[p.decision] || '—') + '</b>' +
+                    (p.decision === 'conditional' ? ' — ' + esc(p.condition) + (p.conditionDue ? ' (до ' + esc(editValue('expDate', p.conditionDue)) + ')' : '') : '') + '</div>' +
                     (p.edits.length ? '<div class="edit">✏️ ' + esc(p.edits.map(e => e.field + ': «' + e.ai + '» → «' + e.now + '»').join('; ')) + '</div>' : '') + '</div>';
             });
             if (S.docsMode === 'common') h += '<div' + mark(S.common.docs) + '>📄 Документ якості — один на всі позиції: ' + esc(S.common.docs) + (S.commonDocs.length ? ' (' + S.commonDocs.length + ' стор.)' : '') + '</div>';
             if (d.headerEdits.length) h += '<div class="edit">✏️ Шапка: ' + esc(d.headerEdits.map(e => e.field + ': «' + e.ai + '» → «' + e.now + '»').join('; ')) + '</div>';
             if (d.excludedLines.length) h += '<div class="muted">Не входить у приймання: ' + esc(d.excludedLines.map(x => 'рядок ' + x.lineIndex + (x.reason ? ' (' + x.reason + ')' : '')).join(', ')) + '</div>';
-            h += pendingLegacy
-                ? '<div class="warn">⚠️ ' + esc(OLD_SERVER_TEXT) + ': піде ' + pendingLegacy.length + ' ' + plural(pendingLegacy.length, 'окремий запис', 'окремі записи', 'окремих записів') + ' і стільки ж листів, як раніше. Після оновлення бекенду — один лист на приймання.</div></div>'
+            h += S.test ? '<div class="warn"><b>🧪 ТЕСТ:</b> запис піде в аркуш «Вхідний контроль ТЕСТ», не в журнал; лист — з позначкою [ТЕСТ].</div></div>'
                 : '<div class="muted">Піде один лист про приймання з усіма позиціями і фото.</div></div>';
             return h;
         }
 
         function executeSend() {
-            const sent = pendingData, legacy = pendingLegacy;
-            return QC.submit(legacy ? legacy[0] : pendingData, {
+            const sent = pendingData;
+            return QC.submit(pendingData, {
                 status: 'sendStatus', actions: 'sendActions', spinner: 'sendSpinner', button: 'confirmSendBtn',
                 onDone: (how) => {
                     bumpToday(how);
@@ -2324,71 +2492,89 @@ label.shot.add{cursor:pointer}
                         const e = loadInvoices().find(x => x.id === sent.invoiceId);
                         if (e) rememberInvoice({ id: e.id, accepted: Array.from(new Set((e.accepted || []).concat(sent.positions.map(p => p.lineIndex).filter(Boolean)))) });
                     }
-                    closeModal('sendModal'); performReset(true);
+                    closeModal('sendModal'); performReset(true); loadPending();
                 }
-            }).then(r => {
-                // Старий сервер: решта позицій — у чергу пристрою і одразу в дорогу
-                if (!legacy || legacy.length < 2 || (r !== 'sent' && r !== 'queued')) return r;
-                return Promise.all(legacy.slice(1).map(rec => {
-                    QC.stamp(rec);
-                    return QC.outbox.put({ recordId: rec.recordId, payload: rec, attempts: 0, createdAt: Date.now(), url: QC.cfg.url });
-                })).then(() => QC.flush()).catch(() => showToast('❌ Не всі позиції збережено! Не закривайте сторінку і покажіть адміністратору.', true)).then(() => r);
             });
         }
 
-        // ---------- текст звіту і записи для старого сервера (< 3.2.0) ----------
-        function editsText(list) { return (list || []).map(e => e.field + ': ШІ «' + e.ai + '» → «' + e.now + '»').join('; '); }
-        function positionReport(d, p, n) {
-            return n + '. ' + p.product + '\n' +
-                '   ' + CAT_NAME(p.category) + ' · Партія: ' + (p.batch || '—') + ' · Кількість: ' + (p.quantity || '—') + '\n' +
-                '   Вироблено: ' + (editValue('prodDate', p.prodDate) || '—') + ' · Придатний до: ' + (editValue('expDate', p.expDate) || '—') + (p.mBatch ? ' · Партія виробника: ' + p.mBatch : '') + '\n' +
-                '   Пакування: ' + (p.checkPackage || '—') + ' · Маркування: ' + (p.checkMarking || '—') + ' · Документи: ' + (p.checkDocs || '—') + ' · Органолептика: ' + (p.checkOrganoleptic || '—') + '\n' +
-                (p.edits.length ? '   Правки контролера: ' + editsText(p.edits) + '\n' : '') +
-                (p.comment ? '   Коментар: ' + p.comment + '\n' : '');
-        }
-        function reportHead(d) {
-            const inv = S.invoice.info;
-            return '📦 ЗВІТ QC: Вхідний контроль (приймання)\n===========================\n' +
-                '👤 Контролер: ' + ((QC.auth.session && QC.auth.session() || {}).journalName || '') + '\n' +
-                '📅 Дата: ' + d.time + '\n🚛 Постачальник: ' + d.supplier + '\n📄 № Документа: ' + d.docNum + (inv && inv['дата'] ? ' від ' + inv['дата'] : '') + '\n' +
-                '🚚 Транспорт: ' + d.transport.check + '\n' +
-                (d.headerEdits.length ? '✏️ Правки шапки: ' + editsText(d.headerEdits) + '\n' : '');
-        }
-        function acceptanceReport(d) {
-            let t = reportHead(d) + '\nПозицій: ' + d.positions.length + '\n\n';
-            d.positions.forEach((p, i) => { t += positionReport(d, p, i + 1) + '\n'; });
-            if (d.excludedLines.length) t += 'Не включено: ' + d.excludedLines.map(x => 'рядок ' + x.lineIndex + ' ' + (x.name || '') + (x.reason ? ' — ' + x.reason : '')).join('; ') + '\n';
-            if (d.comment) t += '💬 Коментар: ' + d.comment + '\n';
-            return t + '===========================';
-        }
-        function legacyPhotos(list) {
-            return (list || []).map(x => x.data ? { name: x.name, type: x.type, data: x.data } : (x.link ? { link: x.link } : null)).filter(Boolean);
-        }
-        function legacyRecords(d) {
-            const src = active(), total = d.positions.length;
-            return d.positions.map((p, i) => {
-                const s = src[i];
-                const edits = editsText(p.edits.concat(d.headerEdits));
-                return {
-                    type: 'incoming', recordId: d.recordId + '-' + (i + 1),
-                    time: d.time, supplier: d.supplier, docNum: d.docNum,
-                    category: p.category, product: p.product, batch: p.batch, quantity: p.quantity, prodDate: p.prodDate, expDate: p.expDate,
-                    checkTransport: d.transport.check, checkPackage: p.checkPackage, checkMarking: p.checkMarking,
-                    checkDocs: p.checkDocs, checkOrganoleptic: p.checkOrganoleptic,
-                    comment: [p.comment, edits ? 'правки: ' + edits : '', d.comment ? 'загальний: ' + d.comment : '', 'приймання ' + d.recordId + ', позиція ' + (i + 1) + ' з ' + total].filter(Boolean).join(' · '),
-                    report: reportHead(d) + '\nПозиція ' + (i + 1) + ' з ' + total + '\n' + positionReport(d, p, i + 1) + (d.comment ? '💬 Коментар: ' + d.comment + '\n' : '') + '===========================',
-                    files: i === 0 ? d.files : [],
-                    invoiceId: d.invoiceId, invoicePhotoLink: d.invoicePhotoLink, invoicePhoto: d.invoicePhoto,
-                    invoiceCheck: null,
-                    cpPhotos: {
-                        docs: p.docsAbsent ? [] : legacyPhotos(docsOf(s)), marking: legacyPhotos(s.marking),
-                        transport: i === 0 ? legacyPhotos(S.transport.photos) : [],
-                        package: legacyPhotos(s.cp.package), organoleptic: legacyPhotos(s.cp.organoleptic)
-                    }
-                };
-            });
-        }
         $('confirmSendBtn').onclick = executeSend;
+
+        // ==========================================================
+        //  УМОВНО ПРИЙНЯТЕ: довантажити документ і закрити умову
+        //  Список з сервера (будь-який пристрій). Документ — фото чи PDF; ШІ звіряє
+        //  його з маркуванням і рядком накладної цієї позиції; «Закрити умову» →
+        //  у журналі «Рішення» ✅, «Умову закрито» — коли/хто/що, і короткий лист.
+        // ==========================================================
+        let pending = [], F = null;
+        function loadPending() {
+            const sess = QC.auth.session && QC.auth.session();
+            if (!sess || !sess.token || !navigator.onLine) return;
+            const test = S.test === true;
+            QC.request('listPending', { test: test }, 30000).then(r => {
+                noteVersion(r);
+                if (test !== (S.test === true)) return;
+                pending = r.items || []; renderPending();
+            }).catch(() => { /* старий сервер чи офлайн — блок просто не показуємо */ });
+        }
+        function renderPending() {
+            const box = $('pendingPanel');
+            if (!box) return;
+            box.classList.toggle('hidden', !pending.length);
+            $('pendingCount').textContent = pending.length ? String(pending.length) : '';
+            $('pendingList').innerHTML = pending.map((x, i) => '<button type="button" class="pend' + (x.overdue ? ' over' : '') + '" data-pend="' + i + '"><b>' + esc(x.product) + '</b><span>' +
+                esc(x.supplier) + ', № ' + esc(x.docNum) + ' · ' + esc(x.condition || '—') + (x.due ? ' · до ' + esc(x.due) + (x.overdue ? ' — прострочено' : '') : '') + '</span></button>').join('');
+        }
+        document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('[data-pend]'); if (b) openFulfill(pending[+b.dataset.pend]); });
+        function openFulfill(item) {
+            if (!item || !QC.auth.require()) return;
+            F = { item: item, docs: [], check: emptyCheck(), busy: false };
+            $('fulfillInfo').innerHTML = '<div class="rev-t">' + esc(item.product) + '</div><div>' + esc(item.supplier) + ', № ' + esc(item.docNum) + ' · прийнято ' + esc(item.time) + '</div>' +
+                '<div class="warn">Умова: ' + esc(item.condition || '—') + (item.due ? ' (до ' + esc(item.due) + ')' : '') + '</div>';
+            $('fulfillComment').value = ''; $('fulfillStatus').textContent = '';
+            renderFulfill(); openModal('fulfillModal');
+        }
+        function renderFulfill() {
+            if (!F) return;
+            renderStrip($('fulfillShots'), F.docs, 'fulfill-docs', null, !F.docs.length, MAX_COMMON_DOCS);
+            const c = F.check, box = $('fulfillAi');
+            let cls = '', html = '';
+            if (c.state === 'running') { cls = 'busy'; html = 'ШІ звіряє документ із позицією… ' + since(c.startedAt) + ' <span class="muted">(зазвичай 15–30 с)</span>'; }
+            else if (c.state === 'done') { cls = c.status === 'ok' ? 'ok' : (c.status === 'warn' ? 'warn' : 'bad'); html = '<div class="ai-done">Перевірено ШІ за ' + c.secs + ' с — перевірте.</div>' + esc(c.text); }
+            else if (c.state === 'failed') { cls = 'warn'; html = '⏳ ШІ не відповів (' + esc(c.error) + '). Умову можна закрити — документ звірить сервер.'; }
+            else if (F.docs.length && !F.item.marking.length) html = 'Фото маркування цієї позиції немає — документ звірить сервер після закриття.';
+            else if (!F.docs.length) html = 'Додайте документ — ШІ звірить його з маркуванням і накладною. Або напишіть нижче, чим закрито умову.';
+            box.className = 'ai-box' + (cls ? ' ' + cls : ''); box.innerHTML = html;
+            $('fulfillBtn').disabled = F.busy || c.state === 'running';
+        }
+        function runFulfillCheck() {
+            if (!F) return;
+            if (!F.docs.length || !F.item.marking.length) { F.check = emptyCheck(); renderFulfill(); return; }
+            const my = F, docs = F.docs.slice(), started = Date.now(), sig = sigOf(docs);
+            F.check = Object.assign(emptyCheck(), { state: 'running', startedAt: started, sig: sig });
+            renderFulfill();
+            QC.request('checkPosition', { invoiceId: F.item.invoiceId, lineIndex: F.item.lineIndex, product: F.item.product, prodDate: F.item.prodDate, expDate: F.item.expDate,
+                docsAbsent: false, commonDoc: false, marking: F.item.marking.map(link => ({ link })), docs: refs(docs) }, 90000).then(r => {
+                docs.forEach((ph, i) => { if (!ph.link && r.docs && r.docs[i]) ph.link = r.docs[i]; });
+                if (F !== my || sigOf(F.docs) !== sig) return;
+                if (r.aiError || !r.check) { F.check = Object.assign(emptyCheck(), { state: 'failed', sig: sig, error: r.aiError || 'порожня відповідь' }); return; }
+                F.check = Object.assign(emptyCheck(), { state: 'done', sig: sig, status: r.check.status, text: r.check.text, extraction: r.extraction, secs: secsOf(started) });
+                showToast('Документ перевірено ШІ за ' + F.check.secs + ' с — перевірте');
+            }).catch(err => { if (F === my) F.check = Object.assign(emptyCheck(), { state: 'failed', sig: sig, error: (err && err.message) || 'збій' }); })
+              .then(() => { if (F === my) renderFulfill(); });
+        }
+        $('fulfillBtn').onclick = function () {
+            if (!F || F.busy) return;
+            const comment = $('fulfillComment').value.trim();
+            if (!F.docs.length && !comment) { showToast('Додайте документ або напишіть, чим закрито умову', true); return; }
+            const my = F;
+            F.busy = true; renderFulfill(); $('fulfillStatus').textContent = 'Записую…';
+            QC.request('fulfillCondition', { recordId: F.item.recordId, test: S.test === true, docs: refs(F.docs), comment: comment,
+                extraction: F.check.state === 'done' && F.check.sig === sigOf(F.docs) ? F.check.extraction : null }, 90000).then(r => {
+                showToast(r.duplicate ? 'Цю умову вже закрито раніше' : '✅ Умову закрито — лист надіслано');
+                closeModal('fulfillModal'); F = null; loadPending();
+            }).catch(err => { $('fulfillStatus').textContent = '❌ ' + ((err && err.message) || 'Не вдалося записати'); })
+              .then(() => { if (F === my) { F.busy = false; renderFulfill(); } });
+        };
 
         function resetForm() { openModal('confirmationModal'); }
         function performReset(silent) {
@@ -2425,6 +2611,7 @@ label.shot.add{cursor:pointer}
         }
         QC.catalog.onUpdate(function (data, info) {
             renderCatalogStatus(info);
+            renderServerWarn();
             document.querySelectorAll('.pos datalist').forEach(dl => { dl.dataset.cat = ''; });
             S.positions.forEach(fillCard);
         });

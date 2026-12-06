@@ -20,7 +20,7 @@
 //    • «Варки соусу» і «Мийки» пропускались завжди — вони лежать
 //      у цій самій таблиці, а не в окремій, як припускав код.
 // =========================================================================
-const FILE_VERSION_HISTORY = '3.3.2';   // версія цього файлу; /exec і selfTest() звіряють усі файли з CODE_VERSION
+const FILE_VERSION_HISTORY = '3.4.0';   // версія цього файлу; /exec і selfTest() звіряють усі файли з CODE_VERSION
 
 const HISTORY_TOTAL_LIMIT = 500;
 const HISTORY_PER_SECTION = 200;
@@ -161,7 +161,7 @@ function historyConfig_() {
       eventAt: function (row, written) { return eventTime_(row[1], written); },
       // cols — індекси нових колонок за назвами (U–AD); у старих рядках їх немає
       map: function (row, cols) {
-        const at = function (name) { const i = cols ? cols[name] : undefined; return i === undefined || row[i] === undefined ? '' : String(row[i] || ''); };
+        const at = function (name) { const i = cols ? cols[name] : undefined; return i === undefined || row[i] === undefined ? '' : cellStr_(row[i]); };
         const photos = [row[17], at('Фото накладної'), at('Фото документа якості'), at('Фото маркування')]
           .filter(Boolean).join(',').replace(/;\s*/g, ',');
         let report = reportText_('Вхідний контроль', row, ['Час:1', 'Постачальник:3',
@@ -172,6 +172,9 @@ function historyConfig_() {
         if (at('Звірка документів ШІ')) report += 'Звірка документів ШІ: ' + at('Звірка документів ШІ') + '\n';
         if (at('Партія виробника (ШІ)')) report += 'Партія виробника (ШІ): ' + at('Партія виробника (ШІ)') + '\n';
         if (at('Правки контролера')) report += 'Правки контролера: ' + at('Правки контролера') + '\n';
+        if (at('Рішення')) report += 'Рішення: ' + at('Рішення') + (at('Умова') ? ' — ' + at('Умова') + (at('Термін умови') ? ' (до ' + at('Термін умови') + ')' : '') : '') + '\n';
+        if (at('Умову закрито')) report += 'Умову закрито: ' + at('Умову закрито') + '\n';
+        if (at('Залишок терміну')) report += 'Залишок терміну: ' + at('Залишок терміну') + '\n';
         if (at('ID приймання')) report += 'ID приймання: ' + at('ID приймання') + '\n';
         return {
           section: 'incoming', employee: row[2],
