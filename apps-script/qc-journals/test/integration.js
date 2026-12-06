@@ -883,7 +883,7 @@ group('O. Один документ якості на всі позиції (3.3
 group('P. Неповне оновлення і збій ШІ: видно одразу, фото не дублюються (3.3.1)');
 {
   const env = envAll({ props: GEM, ai: responder(DOCS_OK) });
-  ok('P1 /exec: «файли: ✓ усі <версія>»', /файли: ✓ усі 3\.3\.1/.test(env.doGet().getContent()), env.doGet().getContent());
+  ok('P1 /exec: «файли: ✓ усі <версія>»', /файли: ✓ усі \d+\.\d+\.\d+$/.test(env.doGet().getContent()), env.doGet().getContent());
 
   // так було на проді: Util.gs новий, Ai.gs старий (без FILE_VERSION_AI і без promptPositionDocs_)
   const old = envAll({ props: GEM, ai: responder(DOCS_OK), patchSrc: { 'Ai.gs': src => src.replace(/^const FILE_VERSION_AI.*$/m, '').replace('function promptPositionDocs_(', 'function promptPositionDocs_GONE(') } });
@@ -905,6 +905,68 @@ group('P. Неповне оновлення і збій ШІ: видно одр�
   const t3 = login(down, '7777').token;
   const c3 = down.__post({ action: 'checkPosition', token: t3, deviceId: 'tab-1', product: 'ADD-D-001 Антиоксидант', marking: [{ data: PNG }], docs: [{ data: PNG }] });
   ok('P3 ШІ недоступний: посилання на фото повернуто, у відповіді aiError', c3.result === 'success' && c3.marking.length === 1 && c3.docs.length === 1 && !!c3.aiError, JSON.stringify(c3).slice(0, 160));
+}
+
+// =====================================================================
+group('Q. Таблиця в поясі GMT, скрипт — Київ (як «QC Data 2.0»): час і дати не зсуваються (3.3.2)');
+{
+  const env = envAll({ props: GEM, ai: responder(DOCS_OK), sheetTz: 'Etc/GMT', sheetDates: true });
+  const token = login(env, '7777').token;
+  const inc = env.SpreadsheetApp.openById(DATA_ID).getSheetByName('Вхідний контроль');
+  const r1 = env.__post({ action: 'recognizeInvoice', token, deviceId: 'tab-1', photo: { data: PNG } });
+  const sent0 = env.__state.sent.length;
+  const w = env.__post({ type: 'incoming', token, deviceId: 'tab-1', recordId: 'acc-q', acceptanceId: 'acc-q', time: '06.12.2026, 14:17',
+    supplier: 'Азеліс Україна', docNum: 'РН-0001463', invoiceId: r1.invoiceId, invoicePhotoLink: r1.photoLink, transport: { check: '✅ Відповідає' }, files: [],
+    positions: [{ lineIndex: 2, product: 'ADD-D-001 Антиоксидант', category: 'label', batch: '', quantity: '25 кг', prodDate: '2026-08-18', expDate: '2028-08-17',
+      checkPackage: '✅ Ціле', checkMarking: '✅ Відповідає', checkDocs: '✅ Наявні/ОК', checkOrganoleptic: '✅ Відповідає', marking: [{ data: PNG }], docs: [{ data: PNG }], extraction: null }] });
+  ok('Q0 запис ліг, лист чекає черги', w.mail === 'deferred', JSON.stringify(w));
+  ok('Q0 макет справді віддає дату-час як Date у поясі таблиці (GMT)', Object.prototype.toString.call(inc.getRange(inc.getLastRow(), 2).getValue()) === '[object Date]');
+  env.processIncomingQueue();
+  const mail = env.__state.sent[env.__state.sent.length - 1];
+  ok('Q1 лист: «Дата приймання: 06.12.2026 14:17» (не 16:17)', env.__state.sent.length === sent0 + 1 && /Дата приймання: 06\.12\.2026 14:17 /.test(mail.body), (mail && mail.body.match(/Дата приймання: [^·]*/) || [''])[0]);
+  ok('Q1 лист: «Вироблено: 18.08.2026 · Придатний до: 17.08.2028» (без «02:00»)', /Вироблено: 18\.08\.2026 · Придатний до: 17\.08\.2028 ·/.test(mail.body), (mail.body.match(/Вироблено: [^\n]*/) || [''])[0]);
+  const row = inc.rows[inc.rows.length - 1], H1 = inc.rows[0], idx = n => H1.indexOf(n);
+  ok('Q2 звірка дат з полями не бачить вигаданих розбіжностей через пояс', row[idx('Звірка документів ШІ')] === '✅ Збігається', row[idx('Звірка документів ШІ')]);
+  ok('Q3 етикетка без партії: черга вписала партію виробника з ШІ в «Партія»', row[7] === 'L123' && row[idx('Партія виробника (ШІ)')] === 'L123', row[7]);
+  const hist = env.__post({ action: 'getData', token, deviceId: 'tab-1', section: 'incoming', employee: 'all', dateStart: '2026-12-06', dateEnd: '2026-12-06' });
+  const it = (hist.items || []).find(x => /Антиоксидант/.test(x.summary));
+  ok('Q4 історія: час приймання 06.12.2026 14:17:00 (не 16:17)', !!it && it.time === '06.12.2026 14:17:00', it && it.time);
+  env.__post({ type: 'cleaning', token, deviceId: 'tab-1', recordId: 'rid-q-c', equipObj: 'ВК-5', date: '2026-12-06', time: '16:16',
+    equipType: 'Котли', washType: 'Ополіск', ext: '✅', int: '✅', agg: '✅', resp: 'Садиріна О.А.', files: [], report: 'ок' });
+  const h2 = env.__post({ action: 'getData', token, deviceId: 'tab-1', section: 'cleaning', employee: 'all', dateStart: '2026-12-06', dateEnd: '2026-12-06' });
+  const c = (h2.items || [])[0];
+  ok('Q5 «Мийки» (дата й час окремо, «16:16» таблиця тримає як час): в історії 06.12.2026 16:16:00', !!c && c.time === '06.12.2026 16:16:00', c && c.time);
+}
+
+// =====================================================================
+group('R. Прибирання фото перевірок, що не потрапили в записи (3.3.2)');
+{
+  const env = envAll({ props: GEM, ai: () => ({ code: 503, body: '{"error":{"message":"overloaded"}}' }) });
+  const token = login(env, '7777').token;
+  // три невдалі перевірки: щоразу нові фото (як на тесті 06.12), потім запис з іншими фото
+  for (let k = 0; k < 3; k++) env.__post({ action: 'checkPosition', token, deviceId: 'tab-1', product: 'ADD-D-001 Антиоксидант', marking: [{ data: PNG }], docs: [{ data: PNG }] });
+  const w = env.__post({ type: 'incoming', token, deviceId: 'tab-1', recordId: 'acc-r', acceptanceId: 'acc-r', time: stamp(0, 10, 0).slice(0, 16).replace(' ', ', '),
+    supplier: 'Азеліс Україна', docNum: 'РН-1', transport: { check: '✅ Відповідає' }, files: [],
+    positions: [{ lineIndex: 0, product: 'ADD-D-001 Антиоксидант', category: 'raw', batch: '1', quantity: '1 кг', checkPackage: '✅ Ціле', checkMarking: '✅ Відповідає',
+      checkDocs: '✅ Наявні/ОК', checkOrganoleptic: '✅ Відповідає', marking: [{ data: PNG }], docs: [{ data: PNG }] }] });
+  const old = Date.now() - 20 * 3600e3;
+  env.__state.files.forEach(f => { f.created = old; });
+  // ще одна перевірка щойно — приймання може ще тривати
+  env.__post({ action: 'checkPosition', token, deviceId: 'tab-1', product: 'X', marking: [{ data: PNG }], docs: [] });
+  const total = env.__state.files.length;
+  const p = env.cleanupIncomingPreview();
+  ok('R1 перегляд: 6 зайвих (3 спроби × маркування + документ), 2 у записі, 1 свіжий; нічого не видалено',
+     w.result === 'success' && p.found === 6 && p.kept === 2 && p.fresh === 1 && env.__state.files.every(f => !f.trashed), JSON.stringify(p) + ' з ' + total);
+  ok('R1 пошук у Drive обмежено датою і назвою', /modifiedDate > '\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}' and title contains 'Incoming_' and trashed = false/.test(env.__state.driveQueries[0]), env.__state.driveQueries[0]);
+  const t = env.cleanupIncomingTrash();
+  const inc = env.SpreadsheetApp.openById(DATA_ID).getSheetByName('Вхідний контроль');
+  const row = inc.rows[inc.rows.length - 1].join(' ');
+  const trashed = env.__state.files.map((f, i) => [f, i + 1]).filter(([f]) => f.trashed);
+  ok('R2 у кошик пішли рівно 6, жоден — з тих, на які посилається запис', t.trashed === 6 && trashed.length === 6 && trashed.every(([, n]) => row.indexOf('mockfile_' + n + '/') === -1), trashed.map(([, n]) => n).join(','));
+  ok('R2 фото запису і свіже фото на місці', env.__state.files.filter(f => !f.trashed).length === total - 6);
+  const ev = env.SpreadsheetApp.openById(DATA_ID).getSheetByName('Журнал_подій').rows;
+  ok('R2 у журналі подій — cleanup.incoming з кількістю', ev.some(r => r[2] === 'cleanup.incoming' && /У кошик перенесено: 6 фото/.test(r[6])));
+  ok('R3 повторний запуск нічого не знаходить', env.cleanupIncomingPreview().found === 0);
 }
 
 console.log(`\n${fail ? '✗' : '✓'} пройдено ${pass}, провалено ${fail}`);

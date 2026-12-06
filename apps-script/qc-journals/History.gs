@@ -20,7 +20,7 @@
 //    • «Варки соусу» і «Мийки» пропускались завжди — вони лежать
 //      у цій самій таблиці, а не в окремій, як припускав код.
 // =========================================================================
-const FILE_VERSION_HISTORY = '3.3.1';   // версія цього файлу; /exec і selfTest() звіряють усі файли з CODE_VERSION
+const FILE_VERSION_HISTORY = '3.3.2';   // версія цього файлу; /exec і selfTest() звіряють усі файли з CODE_VERSION
 
 const HISTORY_TOTAL_LIMIT = 500;
 const HISTORY_PER_SECTION = 200;
@@ -45,7 +45,7 @@ const HISTORY_MARGIN_DAYS = 30;
 function toDate_(value) {
   if (!value && value !== 0) return null;
   if (Object.prototype.toString.call(value) === '[object Date]') {
-    return isNaN(value.getTime()) ? null : value;
+    return isNaN(value.getTime()) ? null : sheetDate_(value);     // пояс таблиці ≠ пояс скрипта (GMT ↔ Київ)
   }
 
   const text = String(value).trim();
@@ -65,9 +65,19 @@ function toDate_(value) {
   return isNaN(parsed.getTime()) ? null : parsed;
 }
 
+/**
+ * Клітинка з часом → текст. Таблиця тримає «17:41» як дату 30.12.1899 у СВОЄМУ поясі,
+ * дату-час — як момент у своєму поясі; без цього історія показувала час на 2 год пізніше.
+ */
+function cellTimeText_(value) {
+  if (Object.prototype.toString.call(value) !== '[object Date]') return String(value === null || value === undefined ? '' : value).trim();
+  if (isNaN(value.getTime())) return '';
+  return Utilities.formatDate(value, sheetTz_(), value.getFullYear() < 1901 ? 'HH:mm:ss' : 'dd.MM.yyyy HH:mm:ss');
+}
+
 /** «17:41» або «19.01.2026, 17:41:35» → Date, спираючись на дату запису. */
 function eventTime_(value, written) {
-  const text = String(value === null || value === undefined ? '' : value).trim();
+  const text = cellTimeText_(value);
   if (!text) return written;
 
   const full = toDate_(text);
@@ -86,7 +96,7 @@ function eventTimeFromParts_(dateValue, timeValue, written) {
   const day = toDate_(dateValue);
   if (!day) return eventTime_(timeValue, written);
 
-  const hm = String(timeValue || '').trim().match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/);
+  const hm = cellTimeText_(timeValue).match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/);
   if (!hm) return day;
   return new Date(day.getFullYear(), day.getMonth(), day.getDate(),
     +hm[1], +hm[2], +(hm[3] || 0));

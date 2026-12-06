@@ -17,7 +17,7 @@
 //
 //  Установка: один раз запустити installTriggers() з редактора Apps Script.
 // =========================================================================
-const FILE_VERSION_VERIFY = '3.3.1';   // версія цього файлу; /exec і selfTest() звіряють усі файли з CODE_VERSION
+const FILE_VERSION_VERIFY = '3.3.2';   // версія цього файлу; /exec і selfTest() звіряють усі файли з CODE_VERSION
 
 const VERIFY_EVERY_MIN = 5;
 const VERIFY_MAX_ROWS = 10;           // записів з ШІ за прохід; час стереже VERIFY_BUDGET_MS (приймання буває на 9+ позицій)
@@ -34,7 +34,7 @@ const COL = {   // назви колонок аркуша «Вхідний ко�
   invoicePhoto: 'Фото накладної', docsPhoto: 'Фото документа якості', markingPhoto: 'Фото маркування',
   invoiceId: 'ID накладної', invoiceCheck: 'Перевірка з накладною', verify: 'Звірка документів ШІ',
   aiBatch: 'Партія виробника (ШІ)', aiProd: 'Дата виробництва (ШІ)', aiExp: 'Придатний до (ШІ)',
-  acceptId: 'ID приймання', mail: 'Лист'
+  acceptId: 'ID приймання', mail: 'Лист', category: 'Категорія'
 };
 
 function installTriggers() {
@@ -57,7 +57,7 @@ function isFinal_(text) { return /\(3\/3\)|не вдалося|не читаєт
 
 /** Значення клітинки як 'yyyy-mm-dd' (таблиця віддає дати об'єктами Date). */
 function cellIso_(v) {
-  if (v instanceof Date) return Utilities.formatDate(v, TIMEZONE, 'yyyy-MM-dd');
+  if (Object.prototype.toString.call(v) === '[object Date]') return Utilities.formatDate(sheetDate_(v), TIMEZONE, 'yyyy-MM-dd');
   return String(v === null || v === undefined ? '' : v).trim();
 }
 
@@ -213,6 +213,10 @@ function processIncomingRow_(t, i, needs) {
     const text = docsCheckText_(r, docsAbsent);
     setCellT_(t, i, c.verify, text);
     setCellT_(t, i, c.aiBatch, r.batch || '');
+    // Етикетка: наша партія — це партія виробника з маркування. Якщо на пристрої ШІ не встиг, «Партія» порожня — вписуємо
+    if (r.batch && c.batch >= 0 && c.category >= 0 && String(row[c.category] || '').trim() === 'label' && !String(row[c.batch] || '').trim()) {
+      setCellT_(t, i, c.batch, r.batch);
+    }
     setCellT_(t, i, c.aiProd, r.prodDate || '');
     setCellT_(t, i, c.aiExp, r.expDate || '');
     logEvent_('info', r.status === 'ok' && !docsAbsent ? 'verify.ok' : 'verify.mismatch', { actor: who, section: 'incoming', details: ref + ': ' + text + ' · ' + ai.model });

@@ -11,7 +11,7 @@
 //  Якщо на пристрої ШІ не встиг (офлайн, збій), рядки лягають з «⏳», черга
 //  (Verify.gs) довершує звірку, і тоді ж іде той самий один лист.
 // =========================================================================
-const FILE_VERSION_INCOMING = '3.3.1';   // версія цього файлу; /exec і selfTest() звіряють усі файли з CODE_VERSION
+const FILE_VERSION_INCOMING = '3.3.2';   // версія цього файлу; /exec і selfTest() звіряють усі файли з CODE_VERSION
 
 const INCOMING_SHEET = 'Вхідний контроль';
 const ACCEPT_MAIL_MAX_WAIT_MIN = 90;              // довше лист не чекає черги ШІ
@@ -357,8 +357,9 @@ function writeIncoming_(data, session) {
 
 // ---------- один лист на приймання ----------
 function cellStr_(v) {
-  if (v instanceof Date) {
-    const hasTime = v.getHours() || v.getMinutes() || v.getSeconds();
+  if (Object.prototype.toString.call(v) === '[object Date]') {
+    v = sheetDate_(v);
+    const hasTime = Utilities.formatDate(v, TIMEZONE, 'HH:mm:ss') !== '00:00:00';
     return Utilities.formatDate(v, TIMEZONE, hasTime ? 'dd.MM.yyyy HH:mm' : 'dd.MM.yyyy');
   }
   return v === null || v === undefined ? '' : String(v);
@@ -488,4 +489,54 @@ function sendAcceptanceMail_(v) {
   html += '<p style="color:#64748b;font-size:12px">ID приймання ' + esc_(v.id || '—') + (inv ? ' · ID накладної ' + esc_(inv.id) : '') + '</p></div>';
 
   return sendMail_(subject, text, blobs, 'incoming', '', 'Вхідний контроль', html);
+}
+
+// =========================================================================
+//  ПРИБИРАННЯ: фото перевірок (checkPosition), що не потрапили в жоден запис
+//  Сторінка вантажить фото маркування і документа одразу після знімка. Якщо
+//  контролер переробив фото чи кинув приймання — файл лишається без запису.
+//  Запускати з редактора: спершу cleanupIncomingPreview() (лише рахує), потім
+//  cleanupIncomingTrash(). Файли йдуть у КОШИК Drive (30 днів можна відновити).
+//  Не чіпає: фото, на які посилається будь-яка клітинка останніх 2000 рядків
+//  «Вхідний контроль»; свіжіші за 13 год (чернетка приймання живе 12 год);
+//  старіші за 7 днів; усе, крім Incoming_Docs_* та Incoming_Marking_*.
+// =========================================================================
+const ORPHAN_MIN_AGE_H = 13;
+const ORPHAN_LOOKBACK_DAYS = 7;
+
+function cleanupIncomingPreview() { return cleanupIncomingOrphans_(false); }
+function cleanupIncomingTrash() { return cleanupIncomingOrphans_(true); }
+
+function cleanupIncomingOrphans_(trash) {
+  const used = {};
+  const sheet = dataSpreadsheet_().getSheetByName(INCOMING_SHEET);
+  if (sheet && sheet.getLastRow() > 1) {
+    const last = sheet.getLastRow(), first = Math.max(2, last - 2000 + 1);
+    sheet.getRange(first, 1, last - first + 1, sheet.getLastColumn()).getDisplayValues().forEach(function (r) {
+      r.forEach(function (cell) {
+        (String(cell).match(/\/d\/[\w-]{10,}/g) || []).forEach(function (m) { used[m.slice(3)] = true; });
+      });
+    });
+  }
+  const now = Date.now();
+  const from = now - ORPHAN_LOOKBACK_DAYS * 86400000, upTo = now - ORPHAN_MIN_AGE_H * 3600000;
+  const since = Utilities.formatDate(new Date(from), 'UTC', "yyyy-MM-dd'T'HH:mm:ss");
+  const it = DriveApp.getFolderById(FOLDERS.INCOMING).searchFiles("modifiedDate > '" + since + "' and title contains 'Incoming_' and trashed = false");
+  let found = 0, kept = 0, fresh = 0, bytes = 0;
+  while (it.hasNext()) {
+    const f = it.next();
+    if (!/^Incoming_(Docs|Marking)_/.test(f.getName())) continue;
+    if (used[f.getId()]) { kept++; continue; }
+    const created = f.getDateCreated().getTime();
+    if (created < from) continue;
+    if (created > upTo) { fresh++; continue; }
+    found++; bytes += f.getSize();
+    if (trash) f.setTrashed(true);
+  }
+  const mb = (bytes / 1048576).toFixed(1);
+  const msg = (trash ? 'У кошик перенесено: ' : 'Знайдено зайвих (запустіть cleanupIncomingTrash): ') + found + ' фото, ' + mb + ' МБ' +
+    ' · у записах: ' + kept + ' · свіжіших за ' + ORPHAN_MIN_AGE_H + ' год (не чіпаємо): ' + fresh;
+  Logger.log(msg);
+  if (trash && found) logEvent_('info', 'cleanup.incoming', { section: 'incoming', details: msg });
+  return { found: found, trashed: trash ? found : 0, kept: kept, fresh: fresh, mb: mb };
 }

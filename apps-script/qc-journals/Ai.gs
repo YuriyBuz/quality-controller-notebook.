@@ -16,7 +16,7 @@
 //  моделі на неї відповідають 400 (лист Google AI Studio від 07.10.2026).
 //  Замість thinking_budget — thinkingLevel.
 // =========================================================================
-const FILE_VERSION_AI = '3.3.1';   // версія цього файлу; /exec і selfTest() звіряють усі файли з CODE_VERSION
+const FILE_VERSION_AI = '3.3.2';   // версія цього файлу; /exec і selfTest() звіряють усі файли з CODE_VERSION
 
 const AI_ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta/models/';
 const AI_MODEL_PREFS = [
@@ -262,7 +262,7 @@ function sameQty_(entered, invoiceQty, invoiceUnit) {
 
 /** Дата з документа або поля: «10.05.2026», «2026-05-10», «10/05/26», «05.2026» → 'yyyy-mm-dd' або 'yyyy-mm'. */
 function normDate_(value) {
-  if (value instanceof Date) return Utilities.formatDate(value, TIMEZONE, 'yyyy-MM-dd');
+  if (Object.prototype.toString.call(value) === '[object Date]') return Utilities.formatDate(sheetDate_(value), TIMEZONE, 'yyyy-MM-dd');
   const s = String(value || '').trim();
   if (!s) return '';
   let m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);

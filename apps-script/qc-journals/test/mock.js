@@ -6,6 +6,43 @@ const crypto = require('crypto');
 const DIR = require('path').join(__dirname, '..') + '/';
 const pad = n => (n < 10 ? '0' : '') + n;
 
+// ---------- дати з поясом, як Utilities у Apps Script ----------
+function partsIn(d, tz) {
+  const p = {};
+  new Intl.DateTimeFormat('en-GB', { timeZone: tz || 'Europe/Kyiv', year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }).formatToParts(d).forEach(x => { p[x.type] = x.value; });
+  return p;
+}
+function formatIn(d, tz, fmt) {
+  const p = partsIn(d, tz);
+  return fmt.replace('yyyy', p.year).replace('MM', p.month).replace('dd', p.day).replace('HH', p.hour).replace('mm', p.minute).replace('ss', p.second);
+}
+// Date «зі світу» скрипта: у vm власний конструктор, а код проєкту перевіряє instanceof Date
+let SDate = Date;
+/** Настінний час у поясі tz → момент (Date). */
+function wallToDate(y, mo, d, h, mi, s, tz) {
+  let t = Date.UTC(y, mo - 1, d, h || 0, mi || 0, s || 0);
+  for (let k = 0; k < 2; k++) {
+    const p = partsIn(new Date(t), tz);
+    const shown = Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute, +p.second);
+    t += Date.UTC(y, mo - 1, d, h || 0, mi || 0, s || 0) - shown;
+  }
+  return new SDate(t);
+}
+/** Як Google Таблиці: текст, схожий на дату, у клітинці стає датою в поясі ТАБЛИЦІ. */
+function sheetParse(v, tz) {
+  if (typeof v !== 'string') return v;
+  let m = v.match(/^(\d{2})\.(\d{2})\.(\d{4}),? (\d{1,2}):(\d{2})(?::(\d{2}))?$/);
+  if (m) return wallToDate(+m[3], +m[2], +m[1], +m[4], +m[5], +(m[6] || 0), tz);
+  m = v.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (m) return wallToDate(+m[1], +m[2], +m[3], 0, 0, 0, tz);
+  m = v.match(/^(\d{2})\.(\d{2})\.(\d{4})$/);
+  if (m) return wallToDate(+m[3], +m[2], +m[1], 0, 0, 0, tz);
+  m = v.match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/);                 // лише час → 30.12.1899, як у Таблицях
+  if (m) return wallToDate(1899, 12, 30, +m[1], +m[2], +(m[3] || 0), tz);
+  return v;
+}
+
 // ---------- таблиці в пам'яті ----------
 class Range {
   constructor(sheet, r, c, nr, nc) {
@@ -19,13 +56,16 @@ class Range {
       const line = [];
       for (let j = 0; j < this.nc; j++) {
         const v = row[this.c - 1 + j];
-        line.push(v === undefined ? '' : v);
+        line.push(v === undefined ? '' : (this.sheet.parseDates ? sheetParse(v, this.sheet.tz) : v));
       }
       out.push(line);
     }
     return out;
   }
-  getDisplayValues() { return this.getValues().map(r => r.map(v => v === null || v === undefined ? '' : String(v))); }
+  getDisplayValues() {
+    const raw = this.sheet.parseDates; this.sheet.parseDates = false;          // показ — як набрано
+    try { return this.getValues().map(r => r.map(v => v === null || v === undefined ? '' : String(v))); } finally { this.sheet.parseDates = raw; }
+  }
   getValue() { return this.getValues()[0][0]; }
   setValue(v) {
     while (this.sheet.rows.length < this.r) this.sheet.rows.push([]);
@@ -57,7 +97,12 @@ class Book {
   getName() { return this.name; }
   getSheetByName(n) { return this.sheets[n] || null; }
   getSheets() { return Object.values(this.sheets); }
-  insertSheet(n) { if (this.sheets[n]) throw new Error('A sheet with the name "' + n + '" already exists.'); this.sheets[n] = new Sheet(n, []); return this.sheets[n]; }
+  getSpreadsheetTimeZone() { return this.tz || 'Europe/Kyiv'; }
+  insertSheet(n) {
+    if (this.sheets[n]) throw new Error('A sheet with the name "' + n + '" already exists.');
+    this.sheets[n] = new Sheet(n, []); this.sheets[n].tz = this.tz; this.sheets[n].parseDates = this.parseDates;
+    return this.sheets[n];
+  }
 }
 
 // ---------- створення контексту ----------
@@ -73,21 +118,24 @@ function makeEnv(opts) {
     ai: opts.ai || null,                       // (url, params, n) → текст відповіді моделі | { code, body }
     fetchCalls: [],
     triggers: [],
+    driveQueries: [],
   };
   const toBytes = v => Array.isArray(v) ? Buffer.from(v.map(b => b & 0xff)) : Buffer.from(String(v), 'utf8');
+  // пояс таблиці (у «QC Data 2.0» — Etc/GMT) і чи перетворювати текст-дати на Date, як Google Таблиці
+  Object.values(books || {}).forEach(b => {
+    b.tz = opts.sheetTz || 'Europe/Kyiv'; b.parseDates = !!opts.sheetDates;
+    Object.values(b.sheets).forEach(sh => { sh.tz = b.tz; sh.parseDates = b.parseDates; });
+  });
 
   const sandbox = {
     console: { log: () => {}, error: (m) => state.logs.push('console.error: ' + m), warn: () => {} },
     Logger: { log: function () { state.logs.push(Array.from(arguments).join(' ')); } },
     Utilities: {
-      formatDate: (d, tz, fmt) => {
-        if (fmt === 'dd.MM.yyyy HH:mm:ss') return `${pad(d.getDate())}.${pad(d.getMonth() + 1)}.${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
-        if (fmt === 'yyyy-MM-dd_HH-mm') return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}_${pad(d.getHours())}-${pad(d.getMinutes())}`;
-        if (fmt === 'yyyy-MM-dd') return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-        if (fmt === 'yyyyMMdd') return `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}`;
-        if (fmt === 'dd.MM.yyyy') return `${pad(d.getDate())}.${pad(d.getMonth() + 1)}.${d.getFullYear()}`;
-        if (fmt === 'dd.MM.yyyy HH:mm') return `${pad(d.getDate())}.${pad(d.getMonth() + 1)}.${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
-        return String(d);
+      formatDate: (d, tz, fmt) => formatIn(d, tz, String(fmt).replace(/'T'/g, 'T')),
+      parseDate: (str, tz, fmt) => {
+        const m = String(str).match(/^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2}):(\d{2})$/);
+        if (!m || fmt !== 'yyyy-MM-dd HH:mm:ss') throw new Error('mock parseDate: формат ' + fmt);
+        return wallToDate(+m[1], +m[2], +m[3], +m[4], +m[5], +m[6], tz);
       },
       getUuid: () => crypto.randomUUID(),
       base64Encode: v => toBytes(v).toString('base64'),
@@ -131,7 +179,17 @@ function makeEnv(opts) {
     DriveApp: {
       getFolderById: id => {
         if (state.deniedFolders.has(id)) throw new Error('Access denied: DriveApp.');
-        return { createFile: blob => { const n = state.files.push({ folder: id, name: blob.getName(), type: blob.getContentType(), bytes: blob.getBytes() }); return { getUrl: () => 'https://drive.google.com/file/d/mockfile_' + n + '/view', setTrashed: () => {} }; } };
+        const fileObj = (f, n) => ({ getId: () => 'mockfile_' + n, getName: () => f.name, getDateCreated: () => new Date(f.created), getSize: () => f.bytes.length,
+                                     getUrl: () => 'https://drive.google.com/file/d/mockfile_' + n + '/view', setTrashed: v => { f.trashed = !!v; } });
+        return {
+          createFile: blob => { const f = { folder: id, name: blob.getName(), type: blob.getContentType(), bytes: blob.getBytes(), created: Date.now(), trashed: false }; const n = state.files.push(f); return fileObj(f, n); },
+          searchFiles: q => {
+            state.driveQueries.push(q);
+            const list = state.files.map((f, i) => [f, i + 1]).filter(([f]) => f.folder === id && !f.trashed);
+            let k = 0;
+            return { hasNext: () => k < list.length, next: () => { const [f, n] = list[k++]; return fileObj(f, n); } };
+          }
+        };
       },
       getFileById: id => {
         let f = state.driveFiles[id];
@@ -148,6 +206,7 @@ function makeEnv(opts) {
     },
   };
   vm.createContext(sandbox);
+  SDate = vm.runInContext('Date', sandbox);
 
   for (const f of ['Util.gs', 'Auth.gs', 'Code.gs', 'Catalog.gs', 'History.gs', 'Ai.gs', 'Invoice.gs', 'Verify.gs', 'Incoming.gs']) {
     let src = fs.readFileSync(DIR + f, 'utf8');

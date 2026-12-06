@@ -8,7 +8,7 @@
 //  рівно те, через що чотири розділи півроку працювали на старому коді.
 // =========================================================================
 
-const CODE_VERSION = '3.3.1';
+const CODE_VERSION = '3.3.2';
 const TIMEZONE = 'Europe/Kyiv';
 
 // Таблиця з журналами. Звертаємось за ID, а не через getActiveSpreadsheet():
@@ -247,6 +247,26 @@ function clearEmailCache() {
  * (так було на першому тесті 3.3.0: Util.gs новий, Ai.gs — старий).
  * Повертає перелік розбіжностей; порожній — усе гаразд.
  */
+/**
+ * Пояс таблиці. У «QC Data 2.0» це Etc/GMT, а скрипт працює за Києвом. Таблиця зберігає
+ * дату без поясу; getValues() робить з неї момент у поясі ТАБЛИЦІ, тож «14:17» у клітинці
+ * за Києвом ставало 16:17 (влітку 17:17), а дата без часу — «… 02:00».
+ */
+let SHEET_TZ_ = null;
+function sheetTz_() {
+  if (SHEET_TZ_ === null) {
+    try { SHEET_TZ_ = dataSpreadsheet_().getSpreadsheetTimeZone() || TIMEZONE; } catch (e) { SHEET_TZ_ = TIMEZONE; }
+  }
+  return SHEET_TZ_;
+}
+/** Дата з клітинки → той самий настінний час, але як момент за Києвом. Решту значень не чіпає. */
+function sheetDate_(v) {
+  if (Object.prototype.toString.call(v) !== '[object Date]' || isNaN(v.getTime())) return v;
+  const tz = sheetTz_();
+  if (tz === TIMEZONE) return v;
+  return Utilities.parseDate(Utilities.formatDate(v, tz, 'yyyy-MM-dd HH:mm:ss'), TIMEZONE, 'yyyy-MM-dd HH:mm:ss');
+}
+
 function filesCheck_() {
   const v = {
     'Auth.gs': typeof FILE_VERSION_AUTH === 'undefined' ? '' : FILE_VERSION_AUTH,
