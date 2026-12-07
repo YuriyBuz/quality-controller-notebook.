@@ -492,6 +492,19 @@ label.shot.add{cursor:pointer}
 .shot.add.file .plus{font-size:calc(18px * var(--ui-scale))}
 #fulfillModal .sheet{max-height:92vh;overflow:auto}
 #fulfillModal .cp-shots{margin:6px 0 10px}
+.btn-pend{display:inline-flex;align-items:center;gap:4px;padding:6px 9px;line-height:1}
+.btn-pend span{font-size:16px}
+.btn-pend b{font-size:13px;font-weight:800;color:var(--gold);font-variant-numeric:tabular-nums}
+.btn-pend.over{border-color:var(--flare)}
+.btn-pend.over b{color:var(--flare)}
+#pendModal .sheet{max-height:88vh;overflow:auto}
+#pendingCount{color:var(--mute);font-weight:600}
+.pend-acc{margin-top:14px;padding-top:10px;border-top:1px solid var(--line)}
+.pend-acc:first-child{border-top:0;padding-top:0}
+.pend-h b{display:block;font-size:13px}
+.pend-h span{display:block;font-size:11.5px;color:var(--mute);margin-top:2px}
+.pend .miss{color:var(--gold)}
+.pend.over .miss{color:var(--flare)}
 .draft{display:flex;gap:8px;align-items:stretch;margin-top:8px}
 .draft-open{flex:1;min-width:0;text-align:left;padding:10px 12px;border-radius:12px;border:1.5px solid var(--line2);background:var(--deck);color:var(--ink)}
 .draft-open b{display:block;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -541,6 +554,7 @@ label.shot.add{cursor:pointer}
   </div>
 
   <div class="hud-act">
+    <button class="btn btn-ic btn-pend hidden" id="pendBtn" type="button" title="Очікують документа"><span aria-hidden="true">✋</span><b id="pendBadge">0</b></button>
     <button class="btn btn-ic" id="catalogRefresh" title="Оновити довідники з таблиці">
       <svg id="catalogIcon" width="17" height="17" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
     </button>
@@ -575,12 +589,6 @@ label.shot.add{cursor:pointer}
       <div id="draftsList"></div>
     </div>
     <button type="button" class="btn-add hidden" id="newAcceptanceBtn">＋ Нове приймання — поточне збережеться</button>
-  </div></section>
-
-  <section class="panel hidden" id="pendingPanel"><div class="pad">
-    <div class="eyebrow">Очікують документа <b id="pendingCount"></b></div>
-    <div class="hint">Умовно прийняті позиції. Натисніть, щоб додати документ (фото чи PDF) і закрити умову — або закрити як повернення, якщо документа не буде.</div>
-    <div id="pendingList"></div>
   </div></section>
 
   <section class="panel"><div class="pad">
@@ -695,6 +703,15 @@ label.shot.add{cursor:pointer}
     <p>Накладні, розпізнані сьогодні на цьому пристрої. Рядки, прийняті раніше, будуть позначені як «не приймаємо».</p>
     <div id="sameInvoiceList"></div>
     <div class="acts"><button class="act-no" onclick="closeModal('sameInvoiceModal')">Назад</button></div>
+  </div>
+</div>
+
+<div id="pendModal" class="modal hidden">
+  <div class="sheet">
+    <h2>✋ Очікують документа <span id="pendingCount"></span></h2>
+    <div class="hint">Умовно прийняті позиції: чого не вистачає і з якого приймання. Натисніть позицію, щоб додати документ (фото чи PDF) і закрити умову — або закрити як повернення.</div>
+    <div id="pendingList"></div>
+    <div class="acts"><button class="act-no" onclick="closeModal('pendModal')">Закрити</button></div>
   </div>
 </div>
 
@@ -2755,15 +2772,35 @@ label.shot.add{cursor:pointer}
                 pending = r.items || []; renderPending();
             }).catch(() => { /* старий сервер чи офлайн — блок просто не показуємо */ });
         }
+        // ✋ у шапці: скільки позицій чекає документа; у вікні — що саме і з якого приймання
         function renderPending() {
-            const box = $('pendingPanel');
-            if (!box) return;
-            box.classList.toggle('hidden', !pending.length);
-            $('pendingCount').textContent = pending.length ? String(pending.length) : '';
-            $('pendingList').innerHTML = pending.map((x, i) => '<button type="button" class="pend' + (x.overdue ? ' over' : '') + '" data-pend="' + i + '"><b>' + esc(x.product) + '</b><span>' +
-                esc(x.supplier) + ', № ' + esc(x.docNum) + ' · ' + esc(x.condition || '—') + (x.due ? ' · до ' + esc(x.due) + (x.overdue ? ' — прострочено' : '') : '') + '</span></button>').join('');
+            const btn = $('pendBtn');
+            if (!btn) return;
+            const n = pending.length, over = pending.filter(x => x.overdue).length;
+            btn.classList.toggle('hidden', !n);
+            btn.classList.toggle('over', !!over);
+            $('pendBadge').textContent = String(n);
+            btn.title = n ? 'Очікують документа: ' + n + (over ? ', прострочено ' + over : '') : 'Очікують документа';
+            $('pendingCount').textContent = n ? '· ' + n : '';
+            const groups = [], byKey = {};
+            pending.forEach((x, i) => {
+                const k = x.acceptId || (x.supplier + '|' + x.docNum + '|' + x.time);
+                if (!byKey[k]) { byKey[k] = { x: x, items: [] }; groups.push(byKey[k]); }
+                byKey[k].items.push(i);
+            });
+            const late = g => g.items.some(i => pending[i].overdue);
+            groups.sort((a, b) => late(b) - late(a));            // з простроченим — угорі
+            $('pendingList').innerHTML = groups.length ? groups.map(g => '<div class="pend-acc"><div class="pend-h"><b>' + esc(g.x.supplier || 'Постачальник не вказаний') + ', № ' + esc(g.x.docNum || '—') + '</b>' +
+                '<span>приймання ' + esc(g.x.time || '') + (g.x.controller ? ' · ' + esc(g.x.controller) : '') + '</span></div>' +
+                g.items.map(i => { const x = pending[i];
+                    return '<button type="button" class="pend' + (x.overdue ? ' over' : '') + '" data-pend="' + i + '"><b>' + esc(x.product || '—') + (x.batch ? ' · партія ' + esc(x.batch) : '') + '</b>' +
+                        '<span class="miss">Не вистачає: ' + esc(x.condition || 'документ якості') + '</span>' +
+                        '<span>' + (x.due ? 'до ' + esc(x.due) + (x.overdue ? ' — прострочено' : '') : 'термін не вказано') + '</span></button>'; }).join('') + '</div>').join('')
+                : '<div class="hint">Нічого не чекає документа.</div>';
         }
-        document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('[data-pend]'); if (b) openFulfill(pending[+b.dataset.pend]); });
+        setInterval(() => { if (document.visibilityState === 'visible') loadPending(); }, 5 * 60 * 1000);   // інші планшети теж закривають умови
+        document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('[data-pend]'); if (b) { closeModal('pendModal'); openFulfill(pending[+b.dataset.pend]); } });
+        $('pendBtn').onclick = () => { renderPending(); openModal('pendModal'); loadPending(); };
         function openFulfill(item) {
             if (!item || !QC.auth.require()) return;
             F = { item: item, docs: [], check: emptyCheck(), busy: false, confirmReturn: 0, done: null };
