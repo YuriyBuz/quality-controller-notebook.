@@ -1200,14 +1200,31 @@ group('V. 3.4.1: номер партії на сервері, закриття �
   const ev = book.getSheetByName('Журнал_подій').rows.filter(r => r[2] === 'batch.reassigned');
   ok('V2 у листі й журналі подій — заміна номера', /⚠️ Партію змінено сервером: 6339 → 6341/.test(mb.body) && /було 6339/.test(mb.htmlBody) && ev.length === 1 && /6339 → 6341/.test(ev[0].join(' ')), mb.body.split('\n').filter(l => /Партію/.test(l)).join(' | '));
   const c = send('c', [pos({ batch: '7000' }), pos({ batch: '6339' }), pos({ batch: 'б/н' }), pos({ batch: '' }), pos({ category: 'packaging', batch: '06.12.2026' }), pos({ batch: '7000' })]);
-  ok('V3 ручні: вільний 7000 лишається, зайняті 6339 і повтор 7000 — наступні вільні, «б/н» і тара не чіпаються, порожній — присвоєно', batchesOf(inc, 'c').join() === '7000,7001,б/н,7002,06.12.2026,7003'
-     && c.batches.map(x => x.from).join() === ',6339,,,7000', batchesOf(inc, 'c').join() + ' / ' + JSON.stringify(c.batches));
+  ok('V3 ручні: вільний 7000 лишається (але нумерацію не зсуває — далеко від 6341), зайняті 6339 і повтор 7000 — наступні вільні, «б/н» і тара не чіпаються, порожній — присвоєно',
+     batchesOf(inc, 'c').join() === '7000,6342,б/н,6343,06.12.2026,6344' && c.batches.map(x => x.from).join() === ',6339,,,7000', batchesOf(inc, 'c').join() + ' / ' + JSON.stringify(c.batches));
   const again = send('b', [pos({ batch: '6339', batchAuto: true })]);
   ok('V4 повтор того самого запису — duplicate, нового номера немає', again.duplicate === true && batchesOf(inc, 'b').join() === '6341');
-  const t1 = send('t1', [pos({ batch: '7004', batchAuto: true })], { test: true });
-  const t2 = send('t2', [pos({ batch: '7004', batchAuto: true })], { test: true });
+  const t1 = send('t1', [pos({ batch: '6345', batchAuto: true })], { test: true });
+  const t2 = send('t2', [pos({ batch: '6345', batchAuto: true })], { test: true });
   const ts = book.getSheetByName('Вхідний контроль ТЕСТ');
-  ok('V5 тестовий режим: номери враховують журнал і тестовий аркуш; журнал далі пропонує 7004', batchesOf(ts, 't1').join() === '7004' && batchesOf(ts, 't2').join() === '7005' && t2.batches[0].from === '7004' && env.suggestRawBatch_() === 7004, env.suggestRawBatch_());
+  ok('V5 тестовий режим: номери враховують журнал і тестовий аркуш; журнал далі пропонує 6345', batchesOf(ts, 't1').join() === '6345' && batchesOf(ts, 't2').join() === '6346' && t2.batches[0].from === '6345' && env.suggestRawBatch_() === 6345, env.suggestRawBatch_());
+  // 3.4.3: як у журналі 07.12 — у січні в партію цукру вписали 9825601, і 3.4.1 видала меду 9825602, сиру 9825603
+  const envR = envAll({});
+  const tokR = login(envR, '7777').token;
+  const incR = envR.SpreadsheetApp.openById(DATA_ID).getSheetByName('Вхідний контроль');
+  const sendR = (id, positions) => envR.__post({ type: 'incoming', token: tokR, deviceId: 'tab-1', recordId: id, acceptanceId: id,
+    time: stamp(0, 9, 0).slice(0, 16).replace(' ', ', '), supplier: 'Х', docNum: '1', transport: { check: '✅ Відповідає' }, files: [], positions });
+  sendR('jan', [pos({ product: 'ADD-D-046 Цукор', batch: '9825601' })]);
+  for (let k = 6300; k <= 6337; k++) sendR('s' + k, [pos({ batch: String(k) })]);
+  sendR('honey', [pos({ product: 'SWT-V-001 Мед', batch: '9825602' })]);
+  sendR('cheese', [pos({ product: 'Сир Чедер', batch: '9825603' })]);
+  ok('V13 далекі номери (9825601…03) не зсувають нумерацію: пропозиція — 6338', envR.suggestRawBatch_() === 6338, envR.suggestRawBatch_());
+  const nx = sendR('next', [pos({ batch: '9825604', batchAuto: true }), pos({ batch: '', batchAuto: true })]);
+  ok('V13 сторінка зі старою пропозицією 9825604 → сервер дає 6338, 6339', batchesOf(incR, 'next').join() === '6338,6339' && nx.batches[0].from === '9825604', JSON.stringify(nx.batches));
+  const ty = sendR('typo', [pos({ batch: '63390' }), pos({ batch: '', batchAuto: true })]);
+  ok('V13 одруківка 63390 (ручна) лишається, але наступна позиція і наступні приймання — 6340, 6341', batchesOf(incR, 'typo').join() === '63390,6340' && envR.suggestRawBatch_() === 6341, batchesOf(incR, 'typo').join() + ' / ' + envR.suggestRawBatch_());
+  const dupFar = sendR('dupfar', [pos({ batch: '9825603' })]);
+  ok('V13 ручний зайнятий далекий номер 9825603 — замінено наступним вільним 6341', batchesOf(incR, 'dupfar').join() === '6341' && dupFar.batches[0].from === '9825603');
   const env0 = envAll({});
   const tok0 = login(env0, '7777').token;
   const e0 = env0.__post({ type: 'incoming', token: tok0, deviceId: 'tab-1', recordId: 'z', acceptanceId: 'z', time: stamp(0, 9, 0).slice(0, 16).replace(' ', ', '), supplier: 'X', docNum: '1',

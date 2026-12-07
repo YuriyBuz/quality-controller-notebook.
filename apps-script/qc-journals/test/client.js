@@ -114,6 +114,19 @@ const ui = (w) => {
     ok('B2 поле employee на сервер не йде', !('employee' in sent));
   }
   {
+    // 3.4.3: галерея відновлює фото з чернетки і повідомляє сторінку про зміни (автозбереження)
+    const w = makeBrowser({ responder: () => ({ result: 'success' }) });
+    const box = w.document.createElement('div'); box.id = 'galBox'; w.__registry.galBox = box;
+    let changes = 0;
+    const g = w.QC.gallery({ container: 'galBox', onChange: () => { changes++; } });
+    g.restore([{ id: 'a', name: 'a.jpg', data: 'data:image/jpeg;base64,AAAA' }, { id: 'b', data: 'data:image/jpeg;base64,BBBB' }, { id: 'c' }]);
+    ok('B4b restore: два фото з даними (третє без даних пропущено), без сповіщення про зміну', g.count === 2 && g.files[1].name === 'photo.jpg' && changes === 0);
+    g.remove('a');
+    ok('B4b видалення фото → onChange, лишилось одне', g.count === 1 && changes === 1 && g.files[0].id === 'b');
+    g.restore([]);
+    ok('B4b restore([]) очищає галерею', g.count === 0);
+  }
+  {
     // 3.4.1: сторінка бачить відповідь сервера (остаточні номери партій); збій колбека не ламає запис
     const w = makeBrowser({ responder: b => b.action === 'login' ? GOOD : { result: 'success', batches: [{ n: 1, batch: '6341', from: '6339' }] } });
     w.QC.configure({ url: URL, section: 'incoming', auth: true, catalog: false });

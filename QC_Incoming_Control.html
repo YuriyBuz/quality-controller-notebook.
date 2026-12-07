@@ -492,6 +492,19 @@ label.shot.add{cursor:pointer}
 .shot.add.file .plus{font-size:calc(18px * var(--ui-scale))}
 #fulfillModal .sheet{max-height:92vh;overflow:auto}
 #fulfillModal .cp-shots{margin:6px 0 10px}
+.draft{display:flex;gap:8px;align-items:stretch;margin-top:8px}
+.draft-open{flex:1;min-width:0;text-align:left;padding:10px 12px;border-radius:12px;border:1.5px solid var(--line2);background:var(--deck);color:var(--ink)}
+.draft-open b{display:block;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.draft-open span{display:block;font-size:12px;color:var(--dim);margin-top:2px}
+.draft-del{flex:0 0 44px;border-radius:12px;border:1.5px solid var(--line);background:transparent;color:var(--dim);font-weight:700}
+#draftsHead:not(.hidden)+#newAcceptanceBtn{margin-top:10px}
+.pos-step{margin:14px 0 2px;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--dim);font-weight:700}
+.cp-opts[data-dec] button.pass:not(.on){border-color:var(--jade)}
+.cp-opts[data-dec] button.warn:not(.on){border-color:var(--gold)}
+.cp-opts[data-dec] button.fail:not(.on){border-color:var(--flare)}
+.cp-opts[data-dec] button.pass:not(.on) .dot{border-color:var(--jade)}
+.cp-opts[data-dec] button.warn:not(.on) .dot{border-color:var(--gold)}
+.cp-opts[data-dec] button.fail:not(.on) .dot{border-color:var(--flare)}
 .act-ret{width:100%;margin:10px 0 2px;padding:11px 12px;border-radius:12px;border:1.5px solid rgba(239,68,68,.55);background:transparent;color:#f87171;font-weight:700;font-size:14px}
 .act-ret.over{background:rgba(239,68,68,.12)}
 .act-ret:disabled{opacity:.5}
@@ -555,6 +568,15 @@ label.shot.add{cursor:pointer}
     <div class="rim" id="gateRim"></div>
   </section>
 
+  <section class="panel hidden" id="draftsPanel"><div class="pad">
+    <div id="draftsHead">
+      <div class="eyebrow">Незавершені приймання <b id="draftsCount"></b></div>
+      <div class="hint">Зберігаються на цьому пристрої протягом зміни (до 14 год) разом із фото. Натисніть, щоб повернутись: дофотографувати документ, дописати заміри, виправити й відправити.</div>
+      <div id="draftsList"></div>
+    </div>
+    <button type="button" class="btn-add hidden" id="newAcceptanceBtn">＋ Нове приймання — поточне збережеться</button>
+  </div></section>
+
   <section class="panel hidden" id="pendingPanel"><div class="pad">
     <div class="eyebrow">Очікують документа <b id="pendingCount"></b></div>
     <div class="hint">Умовно прийняті позиції. Натисніть, щоб додати документ (фото чи PDF) і закрити умову — або закрити як повернення, якщо документа не буде.</div>
@@ -562,7 +584,28 @@ label.shot.add{cursor:pointer}
   </div></section>
 
   <section class="panel"><div class="pad">
-    <div class="eyebrow">Накладна</div>
+    <div class="eyebrow">1 · Транспорт</div>
+    <div class="row">
+      <label class="lab">Контролер</label>
+      <div class="field" style="display:flex;align-items:center;justify-content:space-between;gap:.75rem">
+        <b id="sessionName" style="font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">— не увійшли —</b>
+        <button type="button" class="btn btn-ic" id="logoutBtn" title="Вийти і передати планшет іншому" style="font-size:.78rem;padding:.3rem .6rem;width:auto">Вийти</button>
+      </div>
+    </div>
+
+    <div class="row">
+      <label class="lab" for="inc-datetime">Дата та час приймання <span class="req">*</span></label>
+      <input class="field mono" id="inc-datetime" type="datetime-local">
+    </div>
+    <div class="cp">
+      <div class="cp-h"><span class="cp-t">Санітарний стан транспорту <span class="req">*</span></span></div>
+      <div class="cp-opts" data-cp="transport"><button type="button" class="pass" data-val="✅ Відповідає"><span class="dot"></span><span>Відповідає</span></button><button type="button" class="fail" data-val="❌ Бруд/Шкідники"><span class="dot"></span><span>Бруд/Шкідники</span></button></div>
+      <div class="cp-shots-wrap"><div class="cp-shots" id="trShots"></div><div class="hint">Фото транспорту за потреби, до 3. Одна перевірка на все приймання.</div></div>
+    </div>
+  </div></section>
+
+  <section class="panel"><div class="pad">
+    <div class="eyebrow">2 · Накладна</div>
     <div class="row">
       <label class="lab">📷 Фото ТТН / видаткової накладної <span class="req">*</span></label>
       <div class="inv-box" id="invBox">
@@ -579,39 +622,18 @@ label.shot.add{cursor:pointer}
       <div class="hint">Має бути видно номер документа і всі рядки. Можна сфотографувати або додати файл — фото з галереї чи PDF з пошти. ШІ заповнить шапку і позиції — вам лишиться перевірити й підтвердити. Що зміните — запишеться як «було → стало».</div>
     </div>
     <div class="row">
-      <label class="lab">Контролер</label>
-      <div class="field" style="display:flex;align-items:center;justify-content:space-between;gap:.75rem">
-        <b id="sessionName" style="font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">— не увійшли —</b>
-        <button type="button" class="btn btn-ic" id="logoutBtn" title="Вийти і передати планшет іншому" style="font-size:.78rem;padding:.3rem .6rem;width:auto">Вийти</button>
-      </div>
+      <label class="lab" for="inc-doc-num">№ документа <span class="req">*</span> <span id="tagDocNum"></span></label>
+      <input class="field mono" id="inc-doc-num" placeholder="ТТН / накладна">
     </div>
-
-    <div class="row duo">
-      <div>
-        <label class="lab" for="inc-datetime">Дата та час приймання <span class="req">*</span></label>
-        <input class="field mono" id="inc-datetime" type="datetime-local">
-      </div>
-      <div>
-        <label class="lab" for="inc-doc-num">№ документа <span class="req">*</span> <span id="tagDocNum"></span></label>
-        <input class="field mono" id="inc-doc-num" placeholder="ТТН / накладна">
-      </div>
-    </div>
-
     <div class="row">
       <label class="lab" for="inc-supplier">Постачальник <span class="req">*</span> <span id="tagSupplier"></span></label>
       <input class="field" id="inc-supplier" placeholder="Назва компанії">
       <div class="hint" id="invMeta"></div>
     </div>
-
-    <div class="cp">
-      <div class="cp-h"><span class="cp-t">Санітарний стан транспорту <span class="req">*</span></span></div>
-      <div class="cp-opts" data-cp="transport"><button type="button" class="pass" data-val="✅ Відповідає"><span class="dot"></span><span>Відповідає</span></button><button type="button" class="fail" data-val="❌ Бруд/Шкідники"><span class="dot"></span><span>Бруд/Шкідники</span></button></div>
-      <div class="cp-shots-wrap"><div class="cp-shots" id="trShots"></div><div class="hint">Фото транспорту за потреби, до 3. Одна перевірка на все приймання.</div></div>
-    </div>
   </div></section>
 
   <section class="panel"><div class="pad">
-    <div class="eyebrow">Позиції <b id="posCount"></b></div>
+    <div class="eyebrow">3 · Позиції <b id="posCount"></b></div>
     <div class="hint" id="posEmpty">Позиції зʼявляться після розпізнавання накладної: по одній на рядок. Якщо ШІ недоступний — додайте їх вручну.</div>
   </div></section>
 
@@ -1403,12 +1425,11 @@ label.shot.add{cursor:pointer}
         const MAX_COMMON_DOCS = 6;          // спільний документ на кілька товарів буває довшим
         const WAIT_MS = window.QC_INVOICE_WAIT_MS || 20000;     // скільки чекати ШІ при відправці
         const STATE_KEY = 'qc_acceptance_v1';
-        const STATE_TTL_MS = 12 * 60 * 60 * 1000;
         const INVOICES_KEY = 'qc_invoices_today_v1';
 
         // Сервер, з яким сторінка працює повністю (рішення по позиціях, умовне приймання, тестовий режим).
         // Старіший сервер запис прийме, але нових полів не збереже — тоді попередження вгорі сторінки.
-        const MIN_SERVER = '3.4.1';
+        const MIN_SERVER = '3.4.3';          // 3.4.3 — нумерація партій без «9825604»
         function verLt(a, b) {
             const x = String(a).split('.').map(n => parseInt(n, 10) || 0), y = String(b).split('.').map(n => parseInt(n, 10) || 0);
             for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) < (y[i] || 0);
@@ -1420,7 +1441,8 @@ label.shot.add{cursor:pointer}
         }
         let serverVer = '';
         function noteVersion(r) { if (r && r.version) { serverVer = String(r.version); renderServerWarn(); } }
-        function serverOutdated() { const v = serverVer || catalogVersion(); return /^\d+\.\d+/.test(v) && verLt(v, MIN_SERVER) ? v : ''; }
+        function serverOlderThan(min) { const v = serverVer || catalogVersion(); return /^\d+\.\d+/.test(v) && verLt(v, min) ? v : ''; }
+        function serverOutdated() { return serverOlderThan(MIN_SERVER); }
         function renderServerWarn() {
             const el = $('serverWarn'), v = serverOutdated();
             if (!el) return;
@@ -1505,10 +1527,77 @@ label.shot.add{cursor:pointer}
             }, 700);
         }
 
-        // ---------- чернетка ----------
+        // ---------- незавершені приймання (3.4.3) ----------
+        // Кожне приймання — окрема чернетка на цьому пристрої (IndexedDB) разом із фото, що ще не на
+        // сервері. Живе протягом зміни: можна почати нове, а до попереднього повернутись — дофотографувати
+        // документ, дописати заміри, виправити й відправити. Без IndexedDB — як раніше: одна чернетка
+        // в localStorage без фото.
+        const DRAFT_TTL_MS = 14 * 60 * 60 * 1000;
+        const Drafts = (() => {
+            const DB = 'qc_incoming_drafts', STORE = 'drafts';
+            let dbp = null;
+            function open() {
+                if (dbp) return dbp;
+                dbp = new Promise((res, rej) => {
+                    if (!window.indexedDB) { rej(new Error('IndexedDB недоступна')); return; }
+                    const r = indexedDB.open(DB, 1);
+                    r.onupgradeneeded = () => { if (!r.result.objectStoreNames.contains(STORE)) r.result.createObjectStore(STORE, { keyPath: 'id' }); };
+                    r.onsuccess = () => res(r.result);
+                    r.onerror = () => rej(r.error || new Error('IndexedDB'));
+                });
+                dbp.catch(() => { dbp = null; });
+                return dbp;
+            }
+            function run(mode, fn) {
+                return open().then(db => new Promise((res, rej) => {
+                    const t = db.transaction(STORE, mode), req = fn(t.objectStore(STORE));
+                    t.oncomplete = () => res(req ? req.result : undefined);
+                    t.onerror = () => rej(t.error); t.onabort = () => rej(t.error);
+                }));
+            }
+            return { put: d => run('readwrite', st => st.put(d)), del: id => run('readwrite', st => st.delete(id)), all: () => run('readonly', st => st.getAll()) };
+        })();
+        let draftsCache = [];           // короткі описи чернеток для списку
+        let draftsIdb = true;
         let saveTimer = null;
-        function saveState() { clearTimeout(saveTimer); saveTimer = setTimeout(saveNow, 300); }
+        function hasContent(st) {
+            return !!(st.positions.length || st.invoice.id || st.header.supplier || st.header.docNum || st.transport.check || st.transport.photos.length ||
+                      (st === S && (invoicePhoto || photos.files.length)));
+        }
+        function draftSummary(rec) {
+            const st = rec.state, act = st.positions.filter(p => !p.excluded);
+            return { id: rec.id, ts: rec.ts, started: rec.started, test: !!st.test,
+                     supplier: st.header.supplier || (st.invoice.info && st.invoice.info['постачальник']) || '',
+                     docNum: st.header.docNum || '', positions: act.length, decided: act.filter(p => p.decision).length };
+        }
+        function draftRecord() {
+            const state = JSON.parse(JSON.stringify(S, (k, v) => k === 'promise' ? undefined : v));
+            state.positions.forEach(p => { if (p.check.state === 'running') p.check = emptyCheck(); });
+            if (state.invoice.state === 'recognizing') state.invoice.state = invoicePhoto ? 'failed' : 'none';
+            if (state.matching === 'running') state.matching = 'idle';
+            return { id: S.acceptanceId, v: 2, ts: Date.now(), started: S.ts, state: state, invoicePhoto: invoicePhoto,
+                     files: photos.files.map(f => ({ id: f.id, name: f.name, type: f.type, data: f.data })) };
+        }
+        function saveState() { clearTimeout(saveTimer); saveTimer = setTimeout(saveNow, 400); }
         function saveNow() {
+            clearTimeout(saveTimer);
+            if (!hasContent(S)) return forgetDraft(S.acceptanceId);
+            const rec = draftRecord();
+            if (!draftsIdb) { saveLegacy(); return Promise.resolve(); }
+            return Drafts.put(rec).then(() => {
+                draftsCache = draftsCache.filter(d => d.id !== rec.id).concat([draftSummary(rec)]);
+                renderDrafts();
+            }).catch(() => { draftsIdb = false; saveLegacy(); });
+        }
+        function forgetDraft(id) {
+            draftsCache = draftsCache.filter(d => d.id !== id);
+            renderDrafts();
+            try { localStorage.removeItem(STATE_KEY); } catch (e) {}
+            return draftsIdb ? Drafts.del(id).catch(() => {}) : Promise.resolve();
+        }
+        function clearDraft() { forgetDraft(S.acceptanceId); }
+        // запасний шлях (без IndexedDB): одна чернетка, фото — лише ті, що вже на сервері
+        function saveLegacy() {
             try {
                 const copy = JSON.parse(JSON.stringify(S, (k, v) => (k === 'data' || k === 'thumb' || k === 'promise') ? undefined : v));
                 const keep = list => (list || []).filter(x => x && x.link);
@@ -1524,20 +1613,108 @@ label.shot.add{cursor:pointer}
                 localStorage.setItem(STATE_KEY, JSON.stringify(copy));
             } catch (e) { /* приватний режим / переповнення */ }
         }
-        function clearDraft() { try { localStorage.removeItem(STATE_KEY); } catch (e) {} }
-        function restoreDraft() {
+        function readLegacy() {
             let d = null;
-            try { d = JSON.parse(localStorage.getItem(STATE_KEY) || 'null'); } catch (e) { return; }
-            if (!d || d.v !== 1) return;
-            if (Date.now() - d.ts > STATE_TTL_MS) { clearDraft(); return; }
-            if (!d.positions.length && !d.invoice.id && !d.header.supplier) { clearDraft(); return; }
-            if (!confirm('Знайдено незавершене приймання.\nВідновити його?\n\nФото, які ще не потрапили на сервер, у чернетці не зберігаються.')) { clearDraft(); return; }
-            S = Object.assign(newState(), d);
+            try { d = JSON.parse(localStorage.getItem(STATE_KEY) || 'null'); } catch (e) { return null; }
+            if (!d || d.v !== 1 || Date.now() - d.ts > DRAFT_TTL_MS || (!d.positions.length && !d.invoice.id && !d.header.supplier)) {
+                try { localStorage.removeItem(STATE_KEY); } catch (e) {}
+                return null;
+            }
+            return d;
+        }
+        function loadRecord(rec) {
+            Object.keys(checkTimers).forEach(k => clearTimeout(checkTimers[k]));
+            S = Object.assign(newState(), rec.state);
             if (!S.common) S.common = { package: '', docs: '' };
             S.positions.forEach(p => { if (!p.check) p.check = emptyCheck(); });
+            invoicePhoto = rec.invoicePhoto || null; invoicePromise = null; pendingData = null; commonUpload = null;
+            photos.restore(rec.files || []);
             renderAll();
             S.positions.forEach(p => scheduleCheck(p));
-            showToast('Чернетку відновлено');
+            renderDrafts();
+        }
+        // ШІ ще працює — перемикатись не даємо: відповідь лягла б не в те приймання
+        function aiBusy() {
+            return S.invoice.state === 'recognizing' || S.matching === 'running' || !!commonUpload || S.positions.some(p => p.check.state === 'running');
+        }
+        function switchDraft(id) {
+            if (id === S.acceptanceId) return;
+            if (aiBusy()) { showToast('Зачекайте, поки ШІ закінчить перевірку, — тоді перемкніться', true); return; }
+            Promise.resolve(saveNow()).then(() => Drafts.all()).then(list => {
+                const rec = (list || []).find(d => d.id === id);
+                if (!rec) { showToast('Цього приймання вже немає на пристрої', true); draftsCache = draftsCache.filter(d => d.id !== id); renderDrafts(); return; }
+                loadRecord(rec);
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+                showToast('Відкрито: ' + (draftSummary(rec).supplier || 'приймання') + ' — продовжуйте з того місця');
+            }).catch(() => showToast('Не вдалося відкрити приймання', true));
+        }
+        function startNewAcceptance() {
+            if (aiBusy()) { showToast('Зачекайте, поки ШІ закінчить перевірку, — тоді почніть нове', true); return; }
+            Promise.resolve(saveNow()).then(() => {
+                Object.keys(checkTimers).forEach(k => clearTimeout(checkTimers[k]));
+                S = newState(); invoicePhoto = null; invoicePromise = null; pendingData = null; commonUpload = null;
+                photos.clear();
+                renderAll(); renderDrafts();
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+                showToast('Почато нове приймання. Попереднє — у «Незавершені приймання»');
+            });
+        }
+        function deleteDraft(id) {
+            const d = draftsCache.find(x => x.id === id);
+            if (!confirm('Видалити незавершене приймання' + (d && d.supplier ? ' «' + d.supplier + '»' : '') + '?\nДані й фото з нього зникнуть, на сервер нічого не піде.')) return;
+            forgetDraft(id).then(() => showToast('Незавершене приймання видалено'));
+        }
+        function hhmm(ts) { return ts ? new Date(ts).toLocaleTimeString('uk-UA', { hour: '2-digit', minute: '2-digit' }) : ''; }
+        function renderDrafts() {
+            const box = $('draftsPanel');
+            if (!box) return;
+            const now = Date.now();
+            const others = draftsCache.filter(d => d.id !== S.acceptanceId && now - d.ts <= DRAFT_TTL_MS).sort((a, b) => b.ts - a.ts);
+            const cur = hasContent(S);
+            box.classList.toggle('hidden', !others.length && !cur);
+            $('draftsCount').textContent = others.length ? String(others.length) : '';
+            $('draftsList').innerHTML = others.map(d => '<div class="draft"><button type="button" class="draft-open" data-draft="' + esc(d.id) + '"><b>' + (d.test ? '🧪 ' : '') +
+                esc(d.supplier || 'Постачальник ще не вказаний') + (d.docNum ? ' · № ' + esc(d.docNum) : '') + '</b><span>почато ' + hhmm(d.started) + ' · змінено ' + hhmm(d.ts) +
+                ' · позицій ' + d.positions + (d.positions ? ', рішень ' + d.decided + ' з ' + d.positions : '') + '</span></button>' +
+                '<button type="button" class="draft-del" data-draft-del="' + esc(d.id) + '" title="Видалити">✕</button></div>').join('');
+            $('draftsHead').classList.toggle('hidden', !others.length);          // інших немає — лише кнопка «Нове приймання»
+            $('newAcceptanceBtn').classList.toggle('hidden', !cur);
+        }
+        document.addEventListener('click', e => {
+            const o = e.target.closest && e.target.closest('[data-draft]'); if (o) { switchDraft(o.dataset.draft); return; }
+            const x = e.target.closest && e.target.closest('[data-draft-del]'); if (x) deleteDraft(x.dataset.draftDel);
+        });
+        // Під час запуску: перенести чернетку старої версії, прибрати прострочені, відкрити останню змінену
+        function restoreDrafts() {
+            const legacy = readLegacy();
+            return Drafts.all().then(list => {
+                list = list || [];
+                const now = Date.now();
+                const fresh = list.filter(d => now - d.ts <= DRAFT_TTL_MS);
+                list.filter(d => now - d.ts > DRAFT_TTL_MS).forEach(d => Drafts.del(d.id).catch(() => {}));
+                if (legacy && !fresh.some(d => d.id === legacy.acceptanceId)) {
+                    const rec = { id: legacy.acceptanceId, v: 2, ts: legacy.ts, started: legacy.ts, state: legacy, invoicePhoto: null, files: [] };
+                    fresh.push(rec);
+                    return Drafts.put(rec).then(() => { try { localStorage.removeItem(STATE_KEY); } catch (e) {} return fresh; });
+                }
+                return fresh;
+            }).then(fresh => {
+                draftsCache = fresh.map(draftSummary);
+                if (!fresh.length) { renderDrafts(); return; }
+                const last = fresh.slice().sort((a, b) => b.ts - a.ts)[0];
+                if (!hasContent(S)) loadRecord(last);
+                renderDrafts();
+                const more = fresh.length - 1;
+                showToast('Відкрито незавершене приймання' + (draftSummary(last).supplier ? ': ' + draftSummary(last).supplier : '') +
+                    (more ? '. Ще ' + more + ' — у списку «Незавершені приймання»' : ''));
+            }).catch(() => {
+                // без IndexedDB — як було: одна чернетка в localStorage
+                draftsIdb = false;
+                if (!legacy) return;
+                if (!confirm('Знайдено незавершене приймання.\nВідновити його?\n\nФото, які ще не потрапили на сервер, у чернетці не зберігаються.')) { try { localStorage.removeItem(STATE_KEY); } catch (e) {} return; }
+                loadRecord({ state: legacy, invoicePhoto: null, files: [] });
+                showToast('Чернетку відновлено');
+            });
         }
 
         // ---------- накладні дня на цьому пристрої («Та сама накладна») ----------
@@ -1668,11 +1845,24 @@ label.shot.add{cursor:pointer}
             });
         }
         // Партія: сировина — наступний внутрішній номер по порядку, тара — дата приймання, етикетка — партія з маркування (ШІ)
+        const RAW_BATCH_FAR = 500;          // як на сервері: далі — не наша нумерація
+        // Ручний номер сировини далеко від запропонованого — схоже на партію виробника чи одруківку
+        function batchFar(p) {
+            const sug = S.suggest.rawBatchNext ? Number(S.suggest.rawBatchNext) : 0;
+            return p.category === 'raw' && !!p.touched.batch && /^\d{3,7}$/.test(String(p.batch).trim()) && sug > 0 && Math.abs(Number(p.batch) - sug) > 50 ? sug : 0;
+        }
+        function fillBatchHint(p, el) {
+            const bh = el.querySelector('[data-hint="batch"]');
+            const far = batchFar(p);
+            bh.classList.toggle('warn', !!far);
+            bh.textContent = far ? '⚠️ Далеко від поточної нумерації (наступний — ' + far + '). Це точно наш номер, а не партія виробника?' : p.touched.batch ? (p.category === 'raw' ? 'зайнятий номер сервер замінить наступним вільним' : '') : (p.category === 'raw' ? (p.batch ? 'попередній номер — остаточний дасть сервер під час запису' : 'номер дасть сервер під час запису') : (p.category === 'packaging' ? 'дата приймання' : (p.category === 'label' ? (p.batch ? 'з маркування (ШІ)' : 'з маркування — після фото') : '')));
+        }
         function assignBatches() {
             let n = S.suggest.rawBatchNext ? Number(S.suggest.rawBatchNext) : null;
             active().forEach(p => {
                 if (p.touched.batch) {
-                    if (p.category === 'raw' && /^\d+$/.test(p.batch) && n !== null && Number(p.batch) >= n) n = Number(p.batch) + 1;
+                    // ручний номер зсуває нумерацію, лише якщо він поруч (одруківка 63390 — ні)
+                    if (p.category === 'raw' && /^\d+$/.test(p.batch) && n !== null && Number(p.batch) >= n && Number(p.batch) - n < RAW_BATCH_FAR) n = Number(p.batch) + 1;
                     return;
                 }
                 if (p.category === 'raw') p.batch = n !== null ? String(n++) : '';
@@ -1941,6 +2131,11 @@ label.shot.add{cursor:pointer}
             return '<div class="pos-h"><span class="pos-n">' + pad2(n) + '</span><span class="pos-title">Позиція ' + n + (p.lineIndex ? ' · рядок ' + p.lineIndex : '') + '</span>' + btn + '</div>' +
                 '<div class="pos-line">' + esc(lineText(p)) + '</div>';
         }
+        // Блок контрольної точки позиції: заголовок, вміст (фото, дати) і кнопки ✅/❌, далі — що після кнопок
+        function cpBlock(p, name, before, after) {
+            return '<div class="cp" data-block="' + name + '"><div class="cp-h"><span class="cp-t">' + CP[name].label + ' <span class="req">*</span></span><span data-tag="' + name + '"></span></div>' +
+                (before || '') + cpButtons(name, p.checks[name], p.key) + (after || '') + '</div>';
+        }
         function cardHtml(p, n) {
             const k = p.key;
             if (p.excluded) {
@@ -1959,19 +2154,20 @@ label.shot.add{cursor:pointer}
                 '<div class="hint" data-hint="product"></div></div>' +
                 '<div class="row duo"><div><label class="lab">Кількість <span data-tag="quantity"></span></label><input class="field mono" data-f="quantity" placeholder="кг / шт"></div>' +
                 '<div><label class="lab">Партія (наша) <span data-tag="batch"></span></label><input class="field mono" data-f="batch" placeholder="№ / дата"><div class="hint" data-hint="batch"></div></div></div>' +
-                '<div class="row"><label class="lab">📷 Маркування на упаковці <span class="req">*</span></label><div class="cp-shots" data-strip="marking"></div>' +
-                '<div class="hint">Видно партію виробника і дати. До 3 фото.</div></div>' +
+                // Порядок перевірки (3.4.3): пакування → маркування → документи → органолептика
+                cpBlock(p, 'package', '', '<div class="hint" data-hint="package"></div><div class="cp-shots-wrap"><div class="cp-shots" data-strip="cp-package"></div></div>') +
+                cpBlock(p, 'marking',
+                    '<div class="row"><label class="lab">📷 Маркування на упаковці <span class="req">*</span></label><div class="cp-shots" data-strip="marking"></div>' +
+                    '<div class="hint">Видно партію виробника і дати. До 3 фото.</div></div>' +
+                    '<div class="row duo"><div><label class="lab">Вироблено <span data-tag="prodDate"></span></label><input class="field mono" type="date" data-f="prodDate"></div>' +
+                    '<div><label class="lab">Придатний до <span data-tag="expDate"></span></label><input class="field mono" type="date" data-f="expDate"><div class="hint" data-hint="exp"></div></div></div>' +
+                    '<div class="shelf" data-shelf></div>', '') +
                 (commonMode()
-                    ? '<div class="row"><div class="common-note">📄 Документ якості — один на всі позиції: фото і позначка «Документи» у блоці «Спільне для всіх позицій».</div></div>'
-                    : '<div class="row"><label class="lab">📷 Документ якості <span class="req">*</span></label><div class="cp-shots" data-strip="docs"></div>' +
-                      '<div class="hint" data-hint="docs">Сертифікат / посвідчення якості, до 3 сторінок. Немає документа — позначте нижче «❌ Відсутні».</div></div>') +
+                    ? '<div class="cp"><div class="cp-h"><span class="cp-t">' + CP.docs.label + '</span></div><div class="common-note">📄 Документ якості — один на всі позиції: фото і позначка «Документи» у блоці «Спільне для всіх позицій».</div></div>'
+                    : cpBlock(p, 'docs', '<div class="row"><label class="lab">📷 Документ якості <span class="req">*</span></label><div class="cp-shots" data-strip="docs"></div>' +
+                      '<div class="hint" data-hint="docs">Сертифікат / посвідчення якості — фото або PDF, до 3 сторінок. Немає документа — позначте нижче «❌ Відсутні».</div></div>', '')) +
                 '<div class="ai-box" data-ai></div>' +
-                '<div class="row duo"><div><label class="lab">Вироблено <span data-tag="prodDate"></span></label><input class="field mono" type="date" data-f="prodDate"></div>' +
-                '<div><label class="lab">Придатний до <span data-tag="expDate"></span></label><input class="field mono" type="date" data-f="expDate"><div class="hint" data-hint="exp"></div></div></div>' +
-                '<div class="shelf" data-shelf></div>' +
-                POS_CPS.filter(name => !(name === 'docs' && commonMode())).map(name => '<div class="cp"><div class="cp-h"><span class="cp-t">' + CP[name].label + ' <span class="req">*</span></span><span data-tag="' + name + '"></span></div>' +
-                    cpButtons(name, p.checks[name], k) + (name === 'package' ? '<div class="hint" data-hint="package"></div>' : '') +
-                    (name === 'package' || name === 'organoleptic' ? '<div class="cp-shots-wrap"><div class="cp-shots" data-strip="cp-' + name + '"></div></div>' : '') + '</div>').join('') +
+                cpBlock(p, 'organoleptic', '', '<div class="cp-shots-wrap"><div class="cp-shots" data-strip="cp-organoleptic"></div></div>') +
                 '<div class="cp dec"><div class="cp-h"><span class="cp-t">Рішення <span class="req">*</span></span><span class="dec-auto" data-hint="decision"></span></div>' +
                     '<div class="cp-opts" data-dec data-key="' + k + '">' +
                     '<button type="button" class="pass" data-val="accepted"><span class="dot"></span><span>Прийнято</span></button>' +
@@ -2079,8 +2275,7 @@ label.shot.add{cursor:pointer}
             tag('marking', p.ai.marking, p.checks.marking); tag('docs', p.ai.docs, p.checks.docs);
             POS_CPS.forEach(name => segState(name, p.checks[name], el));
             fillProductHint(p, el);
-            const bh = el.querySelector('[data-hint="batch"]');
-            bh.textContent = p.touched.batch ? (p.category === 'raw' ? 'зайнятий номер сервер замінить наступним вільним' : '') : (p.category === 'raw' ? (p.batch ? 'попередній номер — остаточний дасть сервер під час запису' : 'номер дасть сервер під час запису') : (p.category === 'packaging' ? 'дата приймання' : (p.category === 'label' ? (p.batch ? 'з маркування (ШІ)' : 'з маркування — після фото') : '')));
+            fillBatchHint(p, el);
             el.querySelector('[data-hint="exp"]').textContent = p.expNote && !p.touched.expDate ? p.expNote : '';
             renderStrip(el.querySelector('[data-strip="marking"]'), p.marking, 'marking', p.key, !p.marking.length);
             if (!commonMode()) {
@@ -2359,6 +2554,7 @@ label.shot.add{cursor:pointer}
             }
             // ШІ не смикаємо на кожну літеру: лише коли назва — товар із довідника; інакше — коли поле закрито (change)
             if (f === 'product') { fillProductHint(p, card); if (p.category && productSource(p.category).indexOf(p.product) !== -1) scheduleCheck(p); }
+            if (f === 'batch') fillBatchHint(p, card);
             renderGate(); saveState();
         });
         $('positions').addEventListener('change', e => {
@@ -2389,7 +2585,7 @@ label.shot.add{cursor:pointer}
         });
 
         // Галерея «ФОТО ЗВІТ» (камера + галерея, до 6) — як була
-        const photos = QC.gallery({ container: 'gallery-container', counter: 'photoCounter' });
+        const photos = QC.gallery({ container: 'gallery-container', counter: 'photoCounter', onChange: () => saveState() });
         function handleFiles(input) { photos.add(input); }
 
         // ==========================================================
@@ -2407,11 +2603,12 @@ label.shot.add{cursor:pointer}
         async function initiateSend() {
             if (!QC.auth.require()) return;
             const missing = [];
-            if (S.invoice.state === 'none') missing.push('фото накладної');
+            // у порядку сторінки: транспорт → накладна → позиції
             if (!S.header.datetime) missing.push('дата та час');
-            if (!S.header.supplier.trim()) missing.push('постачальник');
-            if (!S.header.docNum.trim()) missing.push('№ документа');
             if (!S.transport.check) missing.push('санітарний стан транспорту');
+            if (S.invoice.state === 'none') missing.push('фото накладної');
+            if (!S.header.docNum.trim()) missing.push('№ документа');
+            if (!S.header.supplier.trim()) missing.push('постачальник');
             const list = active();
             if (!list.length) missing.push('жодної позиції');
             commonMissing().forEach(m => missing.push(m));
@@ -2490,7 +2687,7 @@ label.shot.add{cursor:pointer}
                 const src = active()[i];
                 const ai = src.check.state === 'done' ? src.check.text : (src.check.state === 'failed' || src.check.state === 'running' || !p.extraction ? '⏳ звірить сервер' : '');
                 h += '<div class="rev-p"><div class="rev-t">' + (i + 1) + '. ' + esc(p.product) + '</div>' +
-                    '<div>' + esc(CAT_NAME(p.category)) + ' · партія ' + esc(p.batch || '—') + (p.batchAuto ? ' <span class="muted">(остаточну дасть сервер)</span>' : '') + ' · ' + esc(p.quantity || '—') + ' · вир. ' + esc(editValue('prodDate', p.prodDate) || '—') + ' · до ' + esc(editValue('expDate', p.expDate) || '—') + '</div>' +
+                    '<div>' + esc(CAT_NAME(p.category)) + ' · партія ' + (batchFar(src) ? '<b class="warn">' + esc(p.batch) + ' ⚠️ далеко від нумерації (наступний ' + batchFar(src) + ')</b>' : esc(p.batch || '—')) + (p.batchAuto ? ' <span class="muted">(остаточну дасть сервер)</span>' : '') + ' · ' + esc(p.quantity || '—') + ' · вир. ' + esc(editValue('prodDate', p.prodDate) || '—') + ' · до ' + esc(editValue('expDate', p.expDate) || '—') + '</div>' +
                     '<div>' + POS_CPS.map(n => '<span' + mark(src.checks[n]) + '>' + esc(CP[n].label.split(' ')[0]) + ' ' + esc((src.checks[n] || '').slice(0, 2)) + '</span>').join(' · ') + '</div>' +
                     '<div' + mark(ai) + '>ШІ: ' + esc(ai) + '</div>' +
                     (articleMismatch(src) ? '<div class="warn">⚠️ артикул товару не збігається з рядком накладної</div>' : '') +
@@ -2631,7 +2828,7 @@ label.shot.add{cursor:pointer}
         // Документа не буде (чи він не той): «❌ Повернення» з причиною, далі — рекламація з даними позиції.
         $('fulfillReturnBtn').onclick = function () {
             if (!F || F.busy) return;
-            if (serverOutdated()) { showToast('Сервер старіший за ' + MIN_SERVER + ' — повернення не збережеться. Повідомте адміністратора.', true); return; }
+            if (serverOlderThan('3.4.1')) { showToast('Сервер старіший за 3.4.1 — повернення не збережеться. Повідомте адміністратора.', true); return; }
             const comment = $('fulfillComment').value.trim();
             if (!comment) { showToast('Напишіть причину повернення в коментарі', true); $('fulfillComment').focus(); return; }
             if (!(F.confirmReturn > Date.now())) {                 // друге натискання — підтвердження
@@ -2670,11 +2867,12 @@ label.shot.add{cursor:pointer}
 
         function resetForm() { openModal('confirmationModal'); }
         function performReset(silent) {
+            Object.keys(checkTimers).forEach(k => clearTimeout(checkTimers[k]));
+            forgetDraft(S.acceptanceId);          // відправлене чи скинуте приймання зі списку незавершених зникає
             S = newState(); invoicePhoto = null; invoicePromise = null; pendingData = null; commonUpload = null;
             photos.clear();
             closeModal('confirmationModal');
-            clearDraft();
-            renderAll();
+            renderAll(); renderDrafts();
             if (!silent) showToast('Форму скинуто');
         }
 
@@ -2746,7 +2944,8 @@ label.shot.add{cursor:pointer}
         refreshSameBtn();
         renderAll();
         telQueueUpdate();
-        restoreDraft();
+        $('newAcceptanceBtn').onclick = startNewAcceptance;
+        restoreDrafts();
 
 </script>
 </body>

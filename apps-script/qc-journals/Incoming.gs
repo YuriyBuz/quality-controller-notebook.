@@ -11,7 +11,7 @@
 //  Якщо на пристрої ШІ не встиг (офлайн, збій), рядки лягають з «⏳», черга
 //  (Verify.gs) довершує звірку, і тоді ж іде той самий один лист.
 // =========================================================================
-const FILE_VERSION_INCOMING = '3.4.2';   // версія цього файлу; /exec і selfTest() звіряють усі файли з CODE_VERSION
+const FILE_VERSION_INCOMING = '3.4.3';   // версія цього файлу; /exec і selfTest() звіряють усі файли з CODE_VERSION
 
 const INCOMING_SHEET = 'Вхідний контроль';
 const INCOMING_TEST_SHEET = 'Вхідний контроль ТЕСТ';  // тестові приймання — окремо від журналу (3.4.0)
@@ -83,10 +83,25 @@ function handleMatchInvoiceLines_(data) {
 // =========================================================================
 const RAW_BATCH_RE = /^\d{3,7}$/;
 const RAW_BATCH_SCAN_ROWS = 3000;
+// Поточна нумерація (3.4.3): медіана останніх 40 номерів. Номер, що на 500+ більший за неї, —
+// не наша нумерація (партія виробника, одруківка 63390 замість 6339): на «наступний» не впливає.
+// 28.01.2026 у партію цукру вписали 9825601 — і 3.4.1 почала видавати 9825602, 9825603…
+const RAW_SEQ_RECENT = 40;
+const RAW_SEQ_SPAN = 500;
 
-/** Номери партій сировини, що вже є в аркуші: { used: {'6338': true}, max: 6338 }. */
+/** Найбільший номер поточної нумерації в списку (у порядку рядків) і межа «нашої» нумерації. */
+function rawSequence_(list) {
+  if (!list.length) return { max: 0, limit: Infinity };
+  const recent = list.slice(-RAW_SEQ_RECENT).sort(function (a, b) { return a - b; });
+  const limit = recent[Math.floor(recent.length / 2)] + RAW_SEQ_SPAN;
+  let max = 0;
+  list.forEach(function (n) { if (n <= limit && n > max) max = n; });
+  return { max: max, limit: limit };
+}
+
+/** Номери партій сировини, що вже є в аркуші: { used: {6338: true}, list: [...], max: 6338, limit }. */
 function rawBatchesUsed_(sheet) {
-  const out = { used: {}, max: 0 };
+  const out = { used: {}, list: [], max: 0, limit: Infinity };
   if (!sheet || sheet.getLastRow() < 2) return out;
   const h = headerIndex_(sheet);
   const ci = h['Категорія'], bi = h['Партія'];
@@ -98,8 +113,10 @@ function rawBatchesUsed_(sheet) {
     if (String(r[ci - lo]).trim() !== 'raw' || !RAW_BATCH_RE.test(b)) return;
     const n = parseInt(b, 10);
     out.used[n] = true;
-    if (n > out.max) out.max = n;
+    out.list.push(n);
   });
+  const seq = rawSequence_(out.list);
+  out.max = seq.max; out.limit = seq.limit;
   return out;
 }
 
@@ -124,7 +141,8 @@ function assignRawBatches_(acc) {
   if (acc.test) {
     const t = rawBatchesUsed_(book.getSheetByName(INCOMING_TEST_SHEET));
     Object.keys(t.used).forEach(function (k) { u.used[k] = true; });
-    u.max = Math.max(u.max, t.max);
+    const seq = rawSequence_(u.list.concat(t.list));
+    u.max = seq.max; u.limit = seq.limit;
   }
   const mine = {};
   const need = [];
@@ -136,7 +154,7 @@ function assignRawBatches_(acc) {
     const n = parseInt(p.batch, 10);
     if (u.used[n] || mine[n]) { need.push(p); return; }
     mine[n] = true;
-    if (n > u.max) u.max = n;
+    if (n > u.max && n <= u.limit) u.max = n;                // далекий ручний номер нумерацію не зсуває
   });
   // 2) решта — наступні вільні по порядку позицій; без історії нумерації нічого не вигадуємо
   if (u.max) {

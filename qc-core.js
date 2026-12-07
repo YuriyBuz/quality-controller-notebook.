@@ -840,12 +840,30 @@
                 : ('Можна додати до ' + max + ' фото');
         }
 
+        function changed() { if (opts.onChange) { try { opts.onChange(); } catch (e) { /* сторінка не ламає галерею */ } } }
+
         function remove(id) {
             files = files.filter(function (f) { return f.id !== id; });
             var node = container && container.querySelector('[data-file-id="' + id + '"]');
             if (node) node.remove();
             if (container && !files.length) container.classList.add('hidden');
             updateCounter();
+            changed();
+        }
+
+        function preview(f) {
+            if (!container) return;
+            var div = document.createElement('div');
+            div.className = 'photo-preview-item';
+            div.setAttribute('data-file-id', f.id);
+            var im = document.createElement('img');
+            im.src = f.data; im.alt = f.name || '';
+            var btn = document.createElement('div');
+            btn.className = 'photo-remove-btn';
+            btn.textContent = '✕';
+            btn.onclick = function () { remove(f.id); };
+            div.appendChild(im); div.appendChild(btn);
+            container.appendChild(div);
         }
 
         function add(input) {
@@ -862,20 +880,9 @@
                         return;
                     }
                     return compressImage(file).then(function (data) {
-                        var id = uid();
-                        files.push({ id: id, name: file.name, type: 'image/jpeg', data: data });
-                        if (!container) return;
-                        var div = document.createElement('div');
-                        div.className = 'photo-preview-item';
-                        div.setAttribute('data-file-id', id);
-                        var im = document.createElement('img');
-                        im.src = data; im.alt = file.name;
-                        var btn = document.createElement('div');
-                        btn.className = 'photo-remove-btn';
-                        btn.textContent = '✕';
-                        btn.onclick = function () { remove(id); };
-                        div.appendChild(im); div.appendChild(btn);
-                        container.appendChild(div);
+                        var f = { id: uid(), name: file.name, type: 'image/jpeg', data: data };
+                        files.push(f);
+                        preview(f);
                     }).catch(function () {
                         toast('Помилка обробки «' + file.name + '»', true);
                     });
@@ -884,6 +891,7 @@
                 if (list.length + files.length > max) toast('Максимум ' + max + ' фото на запис', true);
                 if (container && !files.length) container.classList.add('hidden');
                 updateCounter();
+                changed();
             });
         }
 
@@ -893,10 +901,23 @@
             updateCounter();
         }
 
+        // Відновити фото зі збереженої чернетки (вхідний контроль: кілька незавершених приймань)
+        function restore(list) {
+            clear();
+            (list || []).slice(0, max).forEach(function (f) {
+                if (!f || !f.data) return;
+                var g = { id: f.id || uid(), name: f.name || 'photo.jpg', type: f.type || 'image/jpeg', data: f.data };
+                files.push(g);
+                preview(g);
+            });
+            if (container) container.classList.toggle('hidden', !files.length);
+            updateCounter();
+        }
+
         updateCounter();
 
         return {
-            add: add, remove: remove, clear: clear, updateCounter: updateCounter,
+            add: add, remove: remove, clear: clear, restore: restore, updateCounter: updateCounter,
             get files() { return files; },
             get count() { return files.length; },
             get first() { return files.length ? files[0].data : ''; }
