@@ -530,6 +530,35 @@ a.saved{display:flex;flex-direction:column;align-items:center;justify-content:ce
 .lab .opt{font-weight:500;text-transform:none;letter-spacing:0;color:var(--mute);font-size:11px}
 .other-docs{margin-top:10px}
 .photo-saved{display:flex;align-items:center;justify-content:center;width:100%;height:100%;font-size:11px;color:var(--mute);text-align:center}
+/* ================= об'єм (3.5.1): кнопки трохи «підняті», панелі — на м'якій тіні, поля — втоплені ================= */
+html[data-theme="dark"]{
+  --lift:inset 0 1px 0 rgba(255,255,255,.07), inset 0 -1px 0 rgba(0,0,0,.35), 0 2px 3px rgba(0,0,0,.35), 0 6px 14px -6px rgba(0,0,0,.6);
+  --press:inset 0 2px 6px rgba(0,0,0,.5);
+  --panel-lift:inset 0 1px 0 rgba(255,255,255,.05), 0 2px 6px rgba(0,0,0,.35), 0 16px 34px -16px rgba(0,0,0,.85);
+  --sheet-lift:inset 0 1px 0 rgba(255,255,255,.06), 0 28px 70px -20px rgba(0,0,0,.9);
+  --sink:inset 0 2px 4px rgba(0,0,0,.4);
+  --btn-grad:linear-gradient(180deg,rgba(255,255,255,.07),rgba(255,255,255,0) 55%,rgba(0,0,0,.12));
+}
+html[data-theme="light"]{
+  --lift:inset 0 1px 0 rgba(255,255,255,.95), 0 1px 2px rgba(11,22,38,.14), 0 4px 10px -4px rgba(11,22,38,.20);
+  --press:inset 0 2px 5px rgba(11,22,38,.16);
+  --panel-lift:0 1px 2px rgba(11,22,38,.07), 0 12px 28px -14px rgba(11,22,38,.28);
+  --sheet-lift:0 24px 60px -18px rgba(11,22,38,.4);
+  --sink:inset 0 1px 3px rgba(11,22,38,.10);
+  --btn-grad:linear-gradient(180deg,rgba(255,255,255,0),rgba(11,22,38,.035));
+}
+.panel{box-shadow:var(--panel-lift)}
+.sheet{box-shadow:var(--sheet-lift)}
+.field,#reportPreview{box-shadow:var(--sink)}
+.cp-opts button,.segs button,.btn,.btn-cam,.send,.acts button,.btn-add,.chip,.draft-open,.draft-del,.shot.add,.pos-act,.act-ret{
+  box-shadow:var(--lift);background-image:var(--btn-grad)
+}
+.act-no,.btn-add,.btn-cam.alt,.shot.add,.pos-act,.draft-del,.act-ret{background-color:var(--deck)}
+.cp-opts button.on,.segs button.on{box-shadow:var(--lift), 0 4px 14px -5px color-mix(in srgb, currentColor 55%, transparent)}
+.btn:hover,.send:hover,.act-go:hover{box-shadow:var(--lift), var(--glow)}
+.send:disabled,.act-go:disabled{box-shadow:none;background-image:none}
+.cp-opts button:active,.segs button:active,.btn:active,.btn-cam:active,.send:not(:disabled):active,.acts button:active,.btn-add:active,.chip:active,.draft-open:active,.shot.add:active{box-shadow:var(--press);transform:translateY(1px)}
+
 #pendingCount{color:var(--mute);font-weight:600}
 .pend-acc{margin-top:14px;padding-top:10px;border-top:1px solid var(--line)}
 .pend-acc:first-child{border-top:0;padding-top:0}
@@ -544,6 +573,8 @@ a.saved{display:flex;flex-direction:column;align-items:center;justify-content:ce
 .draft-del{flex:0 0 44px;border-radius:12px;border:1.5px solid var(--line);background:transparent;color:var(--dim);font-weight:700}
 #draftsHead:not(.hidden)+#newAcceptanceBtn{margin-top:10px}
 .pos-step{margin:14px 0 2px;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--dim);font-weight:700}
+/* контур кнопок-варіантів товщий (3.5.1): кольоровий контур «Рішення» видно одразу; відступ менший на 1 px — розмір той самий */
+.cp-opts button{border-width:2px;padding:11px 9px}
 .cp-opts[data-dec] button.pass:not(.on){border-color:var(--jade)}
 .cp-opts[data-dec] button.warn:not(.on){border-color:var(--gold)}
 .cp-opts[data-dec] button.fail:not(.on){border-color:var(--flare)}
