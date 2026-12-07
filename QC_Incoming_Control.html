@@ -184,8 +184,6 @@ textarea.field{resize:vertical;min-height:74px;font-size:calc(13px * var(--ui-sc
 /* ================= накладна ================= */
 .inv-box{display:flex;gap:8px;flex-wrap:wrap;align-items:stretch}
 .btn-cam{flex:1;min-width:170px;display:flex;align-items:center;justify-content:center;gap:8px;cursor:pointer;border:1px solid var(--ion);border-radius:10px;padding:13px 12px;font-size:calc(12px * var(--ui-scale));font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--ion);background:color-mix(in srgb, var(--ion) 14%, var(--deck));text-align:center}
-.btn-same{border:1px dashed var(--line2);background:transparent;color:var(--mute);border-radius:10px;padding:13px 12px;font-size:calc(11px * var(--ui-scale));font-weight:700;letter-spacing:.06em;text-transform:uppercase}
-.btn-same:hover{border-color:var(--ion);color:var(--ion)}
 .inv-status{margin-top:8px;font-size:calc(12px * var(--ui-scale));line-height:1.5;color:var(--mute);word-break:break-word}
 .inv-status.ok{color:var(--jade)} .inv-status.bad{color:var(--flare)} .inv-status.busy{color:var(--gold)}
 .inv-box.busy .btn-cam{animation:pulse 1.2s ease-in-out infinite}
@@ -194,9 +192,6 @@ textarea.field{resize:vertical;min-height:74px;font-size:calc(13px * var(--ui-sc
 .inv-preview{position:relative;width:96px;margin-top:10px}
 .inv-preview img{width:96px;height:96px;object-fit:cover;border-radius:10px;border:1px solid var(--line);display:block}
 .inv-preview .x{position:absolute;top:-6px;right:-6px;width:22px;height:22px;border-radius:50%;background:var(--flare);color:#fff;font-size:calc(11px * var(--ui-scale));border:none}
-.inv-pick{width:100%;text-align:left;border:1px solid var(--line);background:var(--deck);color:var(--ink);border-radius:10px;padding:12px;margin-bottom:8px;display:flex;flex-direction:column;gap:3px}
-.inv-pick b{font-size:calc(13px * var(--ui-scale))} .inv-pick span{font-size:calc(10.5px * var(--ui-scale));color:var(--dim)}
-.inv-pick:hover{border-color:var(--ion)}
 /* фото біля контрольних точок */
 .cp-shots-wrap{margin-top:9px}
 .cp-shots{display:grid;grid-template-columns:repeat(auto-fill,minmax(64px,1fr));gap:6px}
@@ -642,7 +637,6 @@ a.saved{display:flex;flex-direction:column;align-items:center;justify-content:ce
         <label class="btn-cam alt">📎 Файл / PDF
           <input type="file" accept="image/*,application/pdf" class="hidden" id="inv-file" data-file="1" onchange="onInvoiceShot(this)">
         </label>
-        <button type="button" class="btn-same" id="invSameBtn" onclick="openSameInvoice()">Та сама накладна</button>
       </div>
       <div class="inv-status" id="invStatus"></div>
       <div class="inv-preview hidden" id="invPreview"><img alt="Накладна"><button type="button" class="x" onclick="clearInvoice()" title="Прибрати фото">✕</button></div>
@@ -713,15 +707,6 @@ a.saved{display:flex;flex-direction:column;align-items:center;justify-content:ce
       <button class="act-no" onclick="closeModal('confirmationModal')">Залишити</button>
       <button class="act-warn" onclick="performReset()">Скинути</button>
     </div>
-  </div>
-</div>
-
-<div id="sameInvoiceModal" class="modal hidden">
-  <div class="sheet">
-    <h2>Та сама накладна</h2>
-    <p>Накладні, розпізнані сьогодні на цьому пристрої. Рядки, прийняті раніше, будуть позначені як «не приймаємо».</p>
-    <div id="sameInvoiceList"></div>
-    <div class="acts"><button class="act-no" onclick="closeModal('sameInvoiceModal')">Назад</button></div>
   </div>
 </div>
 
@@ -1471,7 +1456,7 @@ a.saved{display:flex;flex-direction:column;align-items:center;justify-content:ce
         const MAX_COMMON_DOCS = 6;          // спільний документ на кілька товарів буває довшим
         const WAIT_MS = window.QC_INVOICE_WAIT_MS || 20000;     // скільки чекати ШІ при відправці
         const STATE_KEY = 'qc_acceptance_v1';
-        const INVOICES_KEY = 'qc_invoices_today_v1';
+        const INVOICES_KEY = 'qc_invoices_today_v1';    // список «Та сама накладна» до 3.5.1 — лише щоб прибрати з пристрою
 
         // Сервер, з яким сторінка працює повністю (рішення по позиціях, умовне приймання, тестовий режим).
         // Старіший сервер запис прийме, але нових полів не збереже — тоді попередження вгорі сторінки.
@@ -1915,27 +1900,8 @@ a.saved{display:flex;flex-direction:column;align-items:center;justify-content:ce
             });
         }
 
-        // ---------- накладні дня на цьому пристрої («Та сама накладна») ----------
-        function loadInvoices() {
-            try { const r = JSON.parse(localStorage.getItem(INVOICES_KEY) || 'null'); if (r && r.date === todayISO() && Array.isArray(r.list)) return r.list; } catch (e) {}
-            return [];
-        }
-        function storeInvoices(list) {
-            try { localStorage.setItem(INVOICES_KEY, JSON.stringify({ date: todayISO(), list: list.slice(0, 20) })); } catch (e) {}
-            refreshSameBtn();
-        }
-        function rememberInvoice(patch) {
-            const list = loadInvoices();
-            const i = list.findIndex(x => x.id === patch.id);
-            const entry = Object.assign(i >= 0 ? list[i] : { accepted: [] }, patch, { at: Date.now() });
-            if (i >= 0) list.splice(i, 1);
-            list.unshift(entry);
-            storeInvoices(list);
-        }
-        function refreshSameBtn() {
-            const n = loadInvoices().length;
-            $('invSameBtn').textContent = 'Та сама накладна' + (n ? ' (' + n + ')' : '');
-        }
+        // «Та сама накладна» прибрано (3.5.1): продовжити приймання за тією ж накладною — через «📋 Незавершені»
+        try { localStorage.removeItem(INVOICES_KEY); } catch (e) {}
         function invoiceTitle(info) {
             info = info || {};
             return '№ ' + (info['номер'] || '?') + ' від ' + (info['дата'] || '?') + ', ' + (info['постачальник'] || 'постачальник не розпізнаний');
@@ -1983,7 +1949,6 @@ a.saved{display:flex;flex-direction:column;align-items:center;justify-content:ce
                     const n = (r.invoice && r.invoice['рядки'] || []).length;
                     if (n) showToast('Накладну розпізнано за ' + S.invoice.secs + ' с: шапку і ' + n + ' ' + plural(n, 'позицію', 'позиції', 'позицій') + ' заповнено — перевірте');
                     renderInvoice();
-                    rememberInvoice({ id: r.invoiceId, info: slimInfo(r.invoice || {}), photoLink: r.photoLink || '', suggest: r.suggest || {} });
                     matchLines();
                 }).catch(err => {
                     if (invoicePhoto !== photo) return;
@@ -1992,16 +1957,12 @@ a.saved{display:flex;flex-direction:column;align-items:center;justify-content:ce
                 });
             }).catch(err => showToast((err && err.message) || 'Не вдалося обробити фото', true));
         }
-        function slimInfo(info) {
-            return { 'номер': info['номер'], 'дата': info['дата'], 'постачальник': info['постачальник'], 'номер_ттн': info['номер_ттн'], 'тип_документа': info['тип_документа'],
-                     'рядки': (info['рядки'] || []).map(l => ({ 'назва': l['назва'], 'код_артикул': l['код_артикул'], 'кількість': l['кількість'], 'од_виміру': l['од_виміру'] })) };
-        }
         function setHeaderFromAi(field, value) {
             value = value ? String(value).trim() : '';
             S.header.ai[field] = value || null;
             if (value && !S.header.touched[field]) S.header[field] = value;
         }
-        function applyInvoice(id, info, link, suggest, matches, accepted) {
+        function applyInvoice(id, info, link, suggest, matches) {
             S.invoice = { state: 'ready', id: id, photoLink: link, info: info, error: '' };
             S.suggest = { rawBatchNext: suggest.rawBatchNext || null, today: suggest.today || todayDots() };
             setHeaderFromAi('supplier', info['постачальник']);
@@ -2010,7 +1971,6 @@ a.saved{display:flex;flex-direction:column;align-items:center;justify-content:ce
             const manual = S.positions.filter(p => !p.lineIndex);
             const lines = info['рядки'] || [];
             S.positions = lines.map((l, i) => newPosition(i + 1, { 'назва': l['назва'], 'код': l['код_артикул'], 'кількість': l['кількість'], 'од': l['од_виміру'] })).concat(manual);
-            (accepted || []).forEach(n => { const p = S.positions.find(x => x.lineIndex === n); if (p) { p.excluded = true; p.excludeReason = 'прийнято раніше'; } });
             S.matching = 'idle';
             if (matches) { applyMatches(matches); S.matching = 'done'; }
             applyBulkPackage(); syncCommonDocs(); assignBatches(); renderAll(); saveState();
@@ -2027,7 +1987,6 @@ a.saved{display:flex;flex-direction:column;align-items:center;justify-content:ce
                 applyMatches(r.matches || []);
                 S.matching = 'done';
                 if ((r.matches || []).some(m => m.product)) showToast('Товари з довідника підібрано за ' + secsOf(started) + ' с — перевірте');
-                rememberInvoice({ id: id, matches: r.matches || [] });
                 assignBatches(); renderAll(); saveState();
                 S.positions.forEach(p => scheduleCheck(p));
             }).catch(err => {
@@ -2077,27 +2036,6 @@ a.saved{display:flex;flex-direction:column;align-items:center;justify-content:ce
             invoicePhoto = null; invoicePromise = null;
             S.invoice = { state: 'none', id: '', photoLink: '', info: null, error: '' };
             renderInvoice(); renderGate(); saveState();
-        }
-        function openSameInvoice() {
-            const list = loadInvoices();
-            if (!list.length) { showToast('Сьогодні на цьому пристрої ще не розпізнано жодної накладної', true); return; }
-            const box = $('sameInvoiceList');
-            box.innerHTML = '';
-            list.forEach(e => {
-                const b = document.createElement('button'); b.type = 'button'; b.className = 'inv-pick';
-                const lines = (e.info && e.info['рядки'] || []).length;
-                b.innerHTML = '<b>' + esc(invoiceTitle(e.info)) + '</b><span>рядків: ' + lines + (e.accepted && e.accepted.length ? ' · прийнято раніше: ' + e.accepted.length : '') +
-                    ' · ' + new Date(e.at).toLocaleTimeString('uk-UA', { hour: '2-digit', minute: '2-digit' }) + '</span>';
-                b.onclick = () => { closeModal('sameInvoiceModal'); pickInvoice(e); };
-                box.appendChild(b);
-            });
-            openModal('sameInvoiceModal');
-        }
-        function pickInvoice(e) {
-            invoicePhoto = null; invoicePromise = null;
-            applyInvoice(e.id, e.info || {}, e.photoLink || '', e.suggest || {}, e.matches || null, e.accepted || []);
-            if (!e.matches) matchLines(); else S.positions.forEach(p => scheduleCheck(p));
-            showToast('Та сама накладна ' + invoiceTitle(e.info) + ' — нове фото не потрібне');
         }
 
         // ==========================================================
@@ -2924,10 +2862,6 @@ a.saved{display:flex;flex-direction:column;align-items:center;justify-content:ce
                 onDone: (how) => {
                     if (how === 'sent' && reply) batchNotice(sent, reply);
                     bumpToday(how);
-                    if (sent && sent.invoiceId) {
-                        const e = loadInvoices().find(x => x.id === sent.invoiceId);
-                        if (e) rememberInvoice({ id: e.id, accepted: Array.from(new Set((e.accepted || []).concat(sent.positions.map(p => p.lineIndex).filter(Boolean)))) });
-                    }
                     closeModal('sendModal'); performReset(true); loadPending(); loadDrafts();
                 }
             });
@@ -3158,7 +3092,6 @@ a.saved{display:flex;flex-direction:column;align-items:center;justify-content:ce
         // ==========================================================
         $('telToday').textContent = readToday();
         $('inc-datetime').value = S.header.datetime;
-        refreshSameBtn();
         renderAll();
         telQueueUpdate();
         $('newAcceptanceBtn').onclick = startNewAcceptance;
