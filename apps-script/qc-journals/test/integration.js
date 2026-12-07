@@ -1299,5 +1299,93 @@ group('V. 3.4.1: номер партії на сервері, закриття �
   ok('V12 не картинка й не PDF — відмова', env.__post({ action: 'recognizeInvoice', token, deviceId: 'tab-1', photo: { data: 'data:text/plain;base64,QQ==' } }).result === 'error');
 }
 
+// =====================================================================
+group('W. 3.5.0: незавершені приймання на сервері, інші супровідні документи, умови без обмеження давнини');
+{
+  const env = envAll({});
+  const tokA = login(env, '7777').token;              // Попадюк
+  const tokB = login(env, '9999', 'tab-2').token;     // Анастасія Д. — інший планшет
+  const book = env.SpreadsheetApp.openById(DATA_ID);
+  const st = (extra) => Object.assign({ v: 1, ts: Date.now(), acceptanceId: 'dr-1', header: { supplier: 'Азеліс', docNum: 'РН-7', datetime: '2026-12-07T09:00' },
+    invoice: { state: 'none', id: '', photoLink: '' }, transport: { check: '✅ Відповідає', photos: [{ id: 'tp1', data: PNG }] }, commonDocs: [], commonOtherDocs: [], files: [{ id: 'g1', name: 'r.jpg', data: PNG }],
+    positions: [{ key: 'k1', product: 'ADD-D-001 Антиоксидант', category: 'raw', excluded: false, decision: 'accepted', marking: [{ id: 'm1', data: PNG, thumb: PNG }], docs: [{ id: 'd1', link: 'https://drive.google.com/file/d/linkedDoc123456/view' }],
+                 otherDocs: [{ id: 'o1', data: PNG, name: 'ttn.jpg' }], cp: { package: [], organoleptic: [{ id: 'c1', data: PNG }] } },
+                { key: 'k2', product: 'ADD-D-002 Консервант', category: 'raw', excluded: false, decision: '', marking: [], docs: [], otherDocs: [], cp: { package: [], organoleptic: [] } }],
+    test: false }, extra || {});
+  const files0 = env.__state.files.length;
+  const s1 = env.__post({ action: 'saveDraft', token: tokA, deviceId: 'tab-1', id: 'dr-1', baseRev: 0, state: st() });
+  const sh = book.getSheetByName('Незавершені приймання');
+  const h = sh.rows[0], ix = n => h.indexOf(n), row = sh.rows[1];
+  ok('W1 нове незавершене: версія 1, фото з даними — на Drive (5), у відповіді посилання за id', s1.result === 'success' && s1.rev === 1 && env.__state.files.length === files0 + 5
+     && ['tp1', 'g1', 'm1', 'o1', 'c1'].every(k => /drive\.google\.com/.test(s1.links[k])) && !s1.links.d1, JSON.stringify(s1).slice(0, 300));
+  ok('W1 рядок: хто почав, постачальник, №, позицій 2, рішень 1; у стані лише посилання', row[ix('ID')] === 'dr-1' && row[ix('Почав')] === 'Попадюк А.М.' && row[ix('Постачальник')] === 'Азеліс'
+     && row[ix('№ документа')] === 'РН-7' && row[ix('Позицій')] === 2 && row[ix('Рішень')] === 1 && /^J\{/.test(row[ix('Стан')]) && !/base64/.test(row[ix('Стан')]), row.slice(0, 13).join(' | '));
+  const lB = env.__post({ action: 'listDrafts', token: tokB, deviceId: 'tab-2' });
+  ok('W2 інший контролер на іншому планшеті бачить його: хто почав, вік, версія', lB.result === 'success' && lB.items.length === 1 && lB.items[0].createdBy === 'Попадюк А.М.' && lB.items[0].rev === 1 && lB.items[0].ageDays === 0 && lB.remindDays === 5, JSON.stringify(lB.items));
+  const gB = env.__post({ action: 'getDraft', token: tokB, deviceId: 'tab-2', id: 'dr-1' });
+  ok('W2 відкриває: стан з посиланнями на фото (без даних)', gB.rev === 1 && /drive/.test(gB.state.positions[0].marking[0].link) && !gB.state.positions[0].marking[0].data && gB.state.files[0].link === s1.links.g1 && gB.state.positions[0].docs[0].link === 'https://drive.google.com/file/d/linkedDoc123456/view');
+  const sB = env.__post({ action: 'saveDraft', token: tokB, deviceId: 'tab-2', id: 'dr-1', baseRev: 1, state: Object.assign(gB.state, { comment: 'дописала Анастасія' }) });
+  const lA = env.__post({ action: 'listDrafts', token: tokA, deviceId: 'tab-1' });
+  ok('W3 інший контролер зберіг поверх: версія 2, «Змінив» — він, «Почав» лишився', sB.rev === 2 && lA.items[0].updatedBy === 'Анастасія Д.' && lA.items[0].createdBy === 'Попадюк А.М.' && sh.rows.length === 2, JSON.stringify(sB) + ' / ' + JSON.stringify(lA.items[0]));
+  const cA = env.__post({ action: 'saveDraft', token: tokA, deviceId: 'tab-1', id: 'dr-1', baseRev: 1, state: st() });
+  ok('W4 перший планшет зі старою версією → conflict (хто і коли змінив), нічого не записано, фото не вантажились', cA.conflict === true && cA.rev === 2 && cA.updatedBy === 'Анастасія Д.'
+     && env.__post({ action: 'getDraft', token: tokA, deviceId: 'tab-1', id: 'dr-1' }).state.comment === 'дописала Анастасія' && env.__state.files.length === files0 + 5);
+  const dA = env.__post({ action: 'deleteDraft', token: tokA, deviceId: 'tab-1', id: 'dr-1' });
+  const ev = book.getSheetByName('Журнал_подій').rows.filter(r => r[2] === 'draft.deleted');
+  ok('W5 видалення: рядка немає, у журналі подій — хто і що видалив; збереження поверх → gone', dA.deleted === true && sh.rows.length === 1 && ev.length === 1 && /Азеліс/.test(ev[0].join(' '))
+     && env.__post({ action: 'saveDraft', token: tokB, deviceId: 'tab-2', id: 'dr-1', baseRev: 2, state: gB.state }).gone === true);
+
+  // відправлене приймання зникає з незавершених; повторно не воскресає
+  env.__post({ action: 'saveDraft', token: tokA, deviceId: 'tab-1', id: 'acc-w', baseRev: 0, state: st({ acceptanceId: 'acc-w' }) });
+  const got = env.__post({ action: 'getDraft', token: tokA, deviceId: 'tab-1', id: 'acc-w' });
+  const linkOf = l => l.map(x => ({ link: x.link }));
+  const P0 = got.state.positions[0];
+  const w = env.__post({ type: 'incoming', token: tokA, deviceId: 'tab-1', recordId: 'acc-w', acceptanceId: 'acc-w', time: stamp(0, 9, 0).slice(0, 16).replace(' ', ', '), supplier: 'Азеліс', docNum: 'РН-7',
+    transport: { check: '✅ Відповідає', photos: linkOf(got.state.transport.photos) }, files: got.state.files.map(f => ({ link: f.link })).concat([{ data: PNG }]),
+    commonOtherDocs: [{ data: PNG }],
+    positions: [{ product: P0.product, category: 'raw', batch: '', quantity: '1 кг', decision: 'accepted', checkPackage: '✅ Ціле', checkMarking: '✅ Відповідає', checkDocs: '✅ Наявні/ОК', checkOrganoleptic: '✅ Відповідає',
+      marking: linkOf(P0.marking), docs: linkOf(P0.docs), otherDocs: linkOf(P0.otherDocs), cpPhotos: { organoleptic: linkOf(P0.cp.organoleptic) } }] });
+  const inc = book.getSheetByName('Вхідний контроль'), hi = inc.rows[0], wr = inc.rows[inc.rows.length - 1];
+  ok('W6 приймання записано — незавершене видалено; збереження після відправки → gone', w.result === 'success' && !sh.rows.some(r => r[0] === 'acc-w')
+     && env.__post({ action: 'saveDraft', token: tokA, deviceId: 'tab-1', id: 'acc-w', baseRev: 1, state: got.state }).gone === true, JSON.stringify(w));
+  ok('W7 «Інші документи»: власні позиції + спільні для всіх; «Фото» звіту — посилання з чернетки і нове', hi.indexOf('Інші документи') === 38
+     && wr[38].split('; ').length === 2 && wr[38].indexOf(P0.otherDocs[0].link) === 0 && wr[17].split(',\n').length === 2 && wr[17].indexOf(got.state.files[0].link) === 0, wr[38] + ' / ' + wr[17]);
+  const mail = env.__state.sent[env.__state.sent.length - 1];
+  ok('W7 у листі — «інші документи» посиланнями', /інші документи 1: https/.test(mail.body) && /інші документи 2: https/.test(mail.body), mail.body.slice(mail.body.indexOf('Фото (Drive')));
+
+  // нагадування керівництву: понад 5 днів, тестові — ні
+  env.__post({ action: 'saveDraft', token: tokA, deviceId: 'tab-1', id: 'old-1', baseRev: 0, state: st({ acceptanceId: 'old-1', header: { supplier: 'Друкарня Стара', docNum: 'Д-1' } }) });
+  env.__post({ action: 'saveDraft', token: tokA, deviceId: 'tab-1', id: 'old-t', baseRev: 0, state: st({ acceptanceId: 'old-t', test: true }) });
+  env.__post({ action: 'saveDraft', token: tokA, deviceId: 'tab-1', id: 'new-1', baseRev: 0, state: st({ acceptanceId: 'new-1', header: { supplier: 'Свіжий', docNum: '1' } }) });
+  const cm = ix('Створено (мс)');
+  sh.rows.forEach(r => { if (r[0] === 'old-1' || r[0] === 'old-t') r[cm] = Date.now() - 6 * 86400000; });
+  const sent0 = env.__state.sent.length;
+  env.remindPendingConditions();
+  const rem = env.__state.sent.slice(sent0);
+  ok('W8 щоранку: лист «⏳ … понад 5 днів — 1» лише про старе (не тестове, не свіже)', rem.length === 1 && /^⏳ QC: незавершені приймання понад 5 днів — 1$/.test(rem[0].subject) && /Друкарня Стара, № Д-1 — 6 дн\./.test(rem[0].body)
+     && !/Свіжий/.test(rem[0].body) && /почав Попадюк А\.М\./.test(rem[0].body), rem.map(m => m.subject).join(' | '));
+
+  // прибирання не чіпає фото незавершених приймань
+  env.__state.files.forEach(f => { f.created = Date.now() - 20 * 3600e3; });
+  const docKeep = env.__post({ action: 'saveDraft', token: tokA, deviceId: 'tab-1', id: 'keep-1', baseRev: 0,
+    state: st({ acceptanceId: 'keep-1', positions: [{ key: 'k', product: 'X', marking: [{ id: 'mk', data: PNG }], docs: [{ id: 'dk', data: PNG }], otherDocs: [], cp: { package: [], organoleptic: [] } }] }) });
+  env.__state.files.forEach(f => { f.created = Date.now() - 20 * 3600e3; });
+  env.cleanupIncomingTrash();
+  const fileOf = l => env.__state.files[Number(l.match(/mockfile_(\d+)/)[1]) - 1];
+  ok('W9 прибирання зайвих фото не чіпає фото незавершеного приймання (старші 13 год)', [docKeep.links.mk, docKeep.links.dk].every(l => fileOf(l) && !fileOf(l).trashed), JSON.stringify(docKeep.links));
+
+  // умова, якій понад 3000 рядків, — і далі в списку
+  const env2 = envAll({});
+  const t2 = login(env2, '7777').token;
+  env2.__post({ type: 'incoming', token: t2, deviceId: 'tab-1', recordId: 'far', acceptanceId: 'far', time: stamp(0, 9, 0).slice(0, 16).replace(' ', ', '), supplier: 'Давній', docNum: '1',
+    transport: { check: '✅ Відповідає' }, files: [], positions: [{ product: 'ADD-D-001 Антиоксидант', category: 'raw', quantity: '1', decision: 'conditional', condition: 'очікується документ якості', conditionDue: '2026-01-10',
+      checkPackage: '✅ Ціле', checkMarking: '✅ Відповідає', checkDocs: '❌ Відсутні/Не коректні', checkOrganoleptic: '✅ Відповідає', docsAbsent: true }] });
+  const inc2 = env2.SpreadsheetApp.openById(DATA_ID).getSheetByName('Вхідний контроль');
+  const filler = inc2.rows[inc2.rows.length - 1].slice(); filler[inc2.rows[0].indexOf('Рішення')] = '✅ Прийнято'; filler[inc2.rows[0].indexOf('recordId')] = 'x';
+  for (let i = 0; i < 3100; i++) inc2.rows.push(filler.slice());
+  const lp = env2.__post({ action: 'listPending', token: t2, deviceId: 'tab-1' });
+  ok('W10 умовне приймання 3100 рядків тому — і далі «чекає документа»', lp.items.length === 1 && lp.items[0].supplier === 'Давній' && lp.items[0].overdue === true, lp.items.length);
+}
+
 console.log(`\n${fail ? '✗' : '✓'} пройдено ${pass}, провалено ${fail}`);
 process.exit(fail ? 1 : 0);

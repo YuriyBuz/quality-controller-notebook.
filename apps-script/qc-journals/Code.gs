@@ -9,7 +9,7 @@
 //  і import_data.html читають їх за номером. Нові колонки (recordId,
 //  emp_id) дописуються В КІНЕЦЬ і створюються самі при першому запису.
 // =========================================================================
-const FILE_VERSION_CODE = '3.4.3';   // версія цього файлу; /exec і selfTest() звіряють усі файли з CODE_VERSION
+const FILE_VERSION_CODE = '3.5.0';   // версія цього файлу; /exec і selfTest() звіряють усі файли з CODE_VERSION
 const ZONE_MAX_PHOTOS = 3;        // чек-лист: фото на одну зону санстану
 
 // -------------------------------------------------------------------------
@@ -97,6 +97,23 @@ function doPost(e) {
       const session = requirePermission_(data, 'writeJournal');
       return json(handleFulfillCondition_(data, session));
     }
+    // Незавершені приймання (3.5.0): спільні для всіх контролерів, на сервері
+    if (data.action === 'listDrafts') {
+      requireSession_(data);
+      return json(handleListDrafts_(data));
+    }
+    if (data.action === 'getDraft') {
+      requireSession_(data);
+      return json(handleGetDraft_(data));
+    }
+    if (data.action === 'saveDraft') {
+      const session = requirePermission_(data, 'writeJournal');
+      return json(handleSaveDraft_(data, session));
+    }
+    if (data.action === 'deleteDraft') {
+      const session = requirePermission_(data, 'writeJournal');
+      return json(handleDeleteDraft_(data, session));
+    }
 
     return json(writeJournal_(data));
 
@@ -166,7 +183,7 @@ function journals_() {
       // A–T не чіпаються. Запис робить writeIncoming_ (Incoming.gs): рядок на позицію.
       extra: ['Фото накладної', 'Фото документа якості', 'Фото маркування', 'Фото контрольних точок', 'ID накладної',
               'Перевірка з накладною', 'Звірка документів ШІ', 'Партія виробника (ШІ)', 'Дата виробництва (ШІ)', 'Придатний до (ШІ)',
-              'ID приймання', 'Правки контролера', 'Лист', 'Рішення', 'Умова', 'Термін умови', 'Умову закрито', 'Залишок терміну']
+              'ID приймання', 'Правки контролера', 'Лист', 'Рішення', 'Умова', 'Термін умови', 'Умову закрито', 'Залишок терміну', 'Інші документи']
     },
 
     checklist: {

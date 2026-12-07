@@ -830,7 +830,7 @@
         var files     = [];
 
         function bytes() {
-            return files.reduce(function (s, f) { return s + f.data.length; }, 0);
+            return files.reduce(function (s, f) { return s + (f.data ? f.data.length : 0); }, 0);
         }
 
         function updateCounter() {
@@ -856,8 +856,9 @@
             var div = document.createElement('div');
             div.className = 'photo-preview-item';
             div.setAttribute('data-file-id', f.id);
-            var im = document.createElement('img');
-            im.src = f.data; im.alt = f.name || '';
+            var im;
+            if (f.data) { im = document.createElement('img'); im.src = f.data; im.alt = f.name || ''; }
+            else { im = document.createElement('span'); im.className = 'photo-saved'; im.textContent = '☁ на сервері'; im.title = f.link || ''; }   // фото вже на Drive (з незавершеного приймання)
             var btn = document.createElement('div');
             btn.className = 'photo-remove-btn';
             btn.textContent = '✕';
@@ -905,8 +906,9 @@
         function restore(list) {
             clear();
             (list || []).slice(0, max).forEach(function (f) {
-                if (!f || !f.data) return;
-                var g = { id: f.id || uid(), name: f.name || 'photo.jpg', type: f.type || 'image/jpeg', data: f.data };
+                if (!f || (!f.data && !f.link)) return;
+                var g = { id: f.id || uid(), name: f.name || 'photo.jpg', type: f.type || 'image/jpeg', data: f.data || '' };
+                if (f.link) g.link = f.link;
                 files.push(g);
                 preview(g);
             });

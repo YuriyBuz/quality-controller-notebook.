@@ -74,6 +74,16 @@ class Range {
     row[this.c - 1] = v;
     return this;
   }
+  setValues(vals) {
+    vals.forEach((rowVals, i) => {
+      while (this.sheet.rows.length < this.r + i) this.sheet.rows.push([]);
+      const row = this.sheet.rows[this.r + i - 1];
+      while (row.length < this.c - 1 + rowVals.length) row.push('');
+      rowVals.forEach((v, j) => { row[this.c - 1 + j] = v; });
+    });
+    this.sheet.maxColumns = Math.max(this.sheet.maxColumns || 0, this.c - 1 + (vals[0] ? vals[0].length : 0));
+    return this;
+  }
   setFontWeight() { return this; }
   setBackground() { return this; }
 }

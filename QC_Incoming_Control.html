@@ -448,6 +448,7 @@ label.shot.add{cursor:pointer}
 .ai-box.warn{border-style:solid;border-color:var(--gold);color:var(--gold)}
 .ai-box .muted,.rev .muted{color:var(--dim)}
 .shot .saved{font-size:calc(9px * var(--ui-scale));color:var(--dim);text-align:center;line-height:1.3}
+a.saved{display:flex;flex-direction:column;align-items:center;justify-content:center;width:100%;height:100%;text-decoration:none;color:var(--ion)}
 .btn-add{width:100%;border:1px dashed var(--line2);background:transparent;color:var(--mute);border-radius:10px;padding:13px;font-size:calc(11.5px * var(--ui-scale));font-weight:700;letter-spacing:.08em;text-transform:uppercase}
 .btn-add:hover{border-color:var(--ion);color:var(--ion)}
 .hint.done{color:var(--jade)}
@@ -492,12 +493,48 @@ label.shot.add{cursor:pointer}
 .shot.add.file .plus{font-size:calc(18px * var(--ui-scale))}
 #fulfillModal .sheet{max-height:92vh;overflow:auto}
 #fulfillModal .cp-shots{margin:6px 0 10px}
-.btn-pend{display:inline-flex;align-items:center;gap:4px;padding:6px 9px;line-height:1}
-.btn-pend span{font-size:16px}
-.btn-pend b{font-size:13px;font-weight:800;color:var(--gold);font-variant-numeric:tabular-nums}
-.btn-pend.over{border-color:var(--flare)}
-.btn-pend.over b{color:var(--flare)}
-#pendModal .sheet{max-height:88vh;overflow:auto}
+#pendModal .sheet,#draftsModal .sheet{max-height:88vh;overflow:auto}
+.hud-chips{display:flex;gap:8px;align-items:center}
+.chip{display:inline-flex;align-items:center;gap:6px;padding:7px 10px;border-radius:12px;border:1.5px solid var(--line2);background:var(--deck);color:var(--ink);font-size:12.5px;font-weight:700;line-height:1;white-space:nowrap;cursor:pointer}
+.chip .ic{font-size:16px}
+.chip b{min-width:22px;padding:3px 6px;border-radius:9px;background:color-mix(in srgb, var(--gold) 20%, transparent);color:var(--gold);font-size:13px;font-weight:800;text-align:center;font-variant-numeric:tabular-nums}
+.chip.zero{opacity:.72}
+.chip.zero b{background:transparent;color:var(--mute)}
+.chip.over{border-color:var(--flare)}
+.chip.over b{background:color-mix(in srgb, var(--flare) 22%, transparent);color:var(--flare)}
+/* планшет горизонтально / ПК: у рядку шапки вміщується лише «📋 N» і «✋ N», підпис — у підказці */
+@media (min-width:721px) and (max-width:1439px){
+  .hud-chips{flex:none}
+  .chip .lb{display:none}
+  .chip{padding:7px 9px}
+}
+/* вужче 1100 px показники не вміщуються поруч — окремою смугою під назвою, як на телефоні */
+@media (min-width:721px) and (max-width:1099px){
+  .hud-tel{flex:1 0 100%;order:10;border-top:1px solid var(--line);padding-top:8px;gap:24px}
+  .hud-act{margin-left:auto}
+}
+@media (max-width:720px){
+  .hud{grid-template-areas:"back brand act" "chips chips chips" "tel tel tel"}
+  .hud-chips{grid-area:chips;display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .chip{justify-content:flex-start;padding:7px 8px;gap:6px;font-size:12px;min-width:0;white-space:normal;line-height:1.15}
+  .chip .lb{flex:1;min-width:0;text-align:left}
+  .chip b{order:-1;min-width:24px}
+  .hud-chips{align-items:stretch}
+}
+@media (max-width:340px){
+  .chip{font-size:11px;padding:6px;gap:4px}
+  .chip .ic{font-size:14px}
+  .chip b{min-width:20px;padding:3px 4px;font-size:12px}
+}
+#draftsModal #newAcceptanceBtn{margin:10px 0 4px}
+.draft.cur .draft-open{border-color:var(--ion)}
+.draft.old .draft-open{border-color:var(--flare)}
+.draft .age{font-style:normal;font-size:11px;padding:1px 6px;border-radius:8px;background:color-mix(in srgb, var(--gold) 20%, transparent);color:var(--gold);margin-left:4px}
+.draft.old .age{background:color-mix(in srgb, var(--flare) 22%, transparent);color:var(--flare)}
+.draft-open .now{color:var(--ion);font-weight:700;display:inline;font-size:inherit}
+.lab .opt{font-weight:500;text-transform:none;letter-spacing:0;color:var(--mute);font-size:11px}
+.other-docs{margin-top:10px}
+.photo-saved{display:flex;align-items:center;justify-content:center;width:100%;height:100%;font-size:11px;color:var(--mute);text-align:center}
 #pendingCount{color:var(--mute);font-weight:600}
 .pend-acc{margin-top:14px;padding-top:10px;border-top:1px solid var(--line)}
 .pend-acc:first-child{border-top:0;padding-top:0}
@@ -546,6 +583,11 @@ label.shot.add{cursor:pointer}
     </div>
   </div>
 
+  <div class="hud-chips">
+    <button class="chip" id="draftsBtn" type="button" title="Незавершені приймання"><span class="ic" aria-hidden="true">📋</span><span class="lb">Незавершені</span><b id="draftsBadge">0</b></button>
+    <button class="chip" id="pendBtn" type="button" title="Очікують документа"><span class="ic" aria-hidden="true">✋</span><span class="lb">Чекають документ</span><b id="pendBadge">0</b></button>
+  </div>
+
   <div class="hud-tel">
     <div class="tel">Контролер<b id="telEmp">не обрано</b></div>
     <div class="tel">Довідники<b class="mono" id="catalogStatus">—</b></div>
@@ -554,7 +596,6 @@ label.shot.add{cursor:pointer}
   </div>
 
   <div class="hud-act">
-    <button class="btn btn-ic btn-pend hidden" id="pendBtn" type="button" title="Очікують документа"><span aria-hidden="true">✋</span><b id="pendBadge">0</b></button>
     <button class="btn btn-ic" id="catalogRefresh" title="Оновити довідники з таблиці">
       <svg id="catalogIcon" width="17" height="17" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
     </button>
@@ -568,28 +609,6 @@ label.shot.add{cursor:pointer}
 <div class="shell">
   <div id="serverWarn" class="server-warn hidden"></div>
 
-  <section class="panel">
-    <div class="scan"><i></i></div>
-    <div class="gate">
-      <div class="eyebrow"><b>Шлюз приймання</b></div>
-      <div class="gate-rail" id="gateRail"></div>
-      <div class="verdict">
-        <div class="word idle" id="verdictWord">ОЧІКУЄ</div>
-        <div class="meta" id="verdictMeta">позицій ще немає</div>
-      </div>
-      <div class="flags" id="gateFlags"></div>
-    </div>
-    <div class="rim" id="gateRim"></div>
-  </section>
-
-  <section class="panel hidden" id="draftsPanel"><div class="pad">
-    <div id="draftsHead">
-      <div class="eyebrow">Незавершені приймання <b id="draftsCount"></b></div>
-      <div class="hint">Зберігаються на цьому пристрої протягом зміни (до 14 год) разом із фото. Натисніть, щоб повернутись: дофотографувати документ, дописати заміри, виправити й відправити.</div>
-      <div id="draftsList"></div>
-    </div>
-    <button type="button" class="btn-add hidden" id="newAcceptanceBtn">＋ Нове приймання — поточне збережеться</button>
-  </div></section>
 
   <section class="panel"><div class="pad">
     <div class="eyebrow">1 · Транспорт</div>
@@ -689,7 +708,7 @@ label.shot.add{cursor:pointer}
 <div id="confirmationModal" class="modal hidden">
   <div class="sheet">
     <h2>Скинути приймання</h2>
-    <p>Усі введені дані та додані фото буде видалено. Запис на сервер не піде.</p>
+    <p>Усі введені дані та фото буде видалено, і приймання зникне зі списку незавершених для всіх контролерів. У журнал нічого не піде.</p>
     <div class="acts">
       <button class="act-no" onclick="closeModal('confirmationModal')">Залишити</button>
       <button class="act-warn" onclick="performReset()">Скинути</button>
@@ -703,6 +722,16 @@ label.shot.add{cursor:pointer}
     <p>Накладні, розпізнані сьогодні на цьому пристрої. Рядки, прийняті раніше, будуть позначені як «не приймаємо».</p>
     <div id="sameInvoiceList"></div>
     <div class="acts"><button class="act-no" onclick="closeModal('sameInvoiceModal')">Назад</button></div>
+  </div>
+</div>
+
+<div id="draftsModal" class="modal hidden">
+  <div class="sheet">
+    <h2>📋 Незавершені приймання</h2>
+    <div class="hint">Спільні для всіх контролерів і планшетів. Живуть, доки приймання не відправлять чи не видалять; понад 5 днів — щоранку лист керівництву. Натисніть, щоб продовжити: дофотографувати документ, дописати заміри, виправити й відправити.</div>
+    <button type="button" class="btn-add" id="newAcceptanceBtn">＋ Нове приймання</button>
+    <div id="draftsList"></div>
+    <div class="acts"><button class="act-no" onclick="closeModal('draftsModal')">Закрити</button></div>
   </div>
 </div>
 
@@ -812,7 +841,7 @@ label.shot.add{cursor:pointer}
             document.getElementById('sessionName').textContent = name;
             const tel = document.getElementById('telEmp');
             if (tel) tel.textContent = session ? session.journalName : 'не увійшли';
-            if (session && session.token && typeof loadPending === 'function') setTimeout(loadPending, 300);
+            if (session && session.token && typeof loadPending === 'function') setTimeout(() => { loadPending(); loadDrafts(); }, 300);
         });
         document.getElementById('logoutBtn').addEventListener('click', function () { QC.auth.logout(); });
 
@@ -1446,7 +1475,7 @@ label.shot.add{cursor:pointer}
 
         // Сервер, з яким сторінка працює повністю (рішення по позиціях, умовне приймання, тестовий режим).
         // Старіший сервер запис прийме, але нових полів не збереже — тоді попередження вгорі сторінки.
-        const MIN_SERVER = '3.4.3';          // 3.4.3 — нумерація партій без «9825604»
+        const MIN_SERVER = '3.5.0';          // 3.5.0 — спільні незавершені приймання, інші супровідні документи
         function verLt(a, b) {
             const x = String(a).split('.').map(n => parseInt(n, 10) || 0), y = String(b).split('.').map(n => parseInt(n, 10) || 0);
             for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) < (y[i] || 0);
@@ -1464,7 +1493,7 @@ label.shot.add{cursor:pointer}
             const el = $('serverWarn'), v = serverOutdated();
             if (!el) return;
             el.classList.toggle('hidden', !v);
-            el.textContent = v ? '⚠️ Сервер v' + v + ' старіший за ' + MIN_SERVER + ': номер партії, рішення, умови й закриття як повернення працюватимуть неправильно. Повідомте адміністратора.' : '';
+            el.textContent = v ? '⚠️ Сервер v' + v + ' старіший за ' + MIN_SERVER + ': незавершені приймання не будуть спільними, інші супровідні документи не збережуться, номер партії й умови можуть працювати неправильно. Повідомте адміністратора.' : '';
         }
 
         function esc(v) { return String(v === null || v === undefined ? '' : v).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch])); }
@@ -1497,7 +1526,9 @@ label.shot.add{cursor:pointer}
                 positions: [], comment: '', suggest: { rawBatchNext: null, today: '' }, matching: 'idle', matchError: '', matchStartedAt: 0,
                 // спільне для всіх позицій
                 docsMode: 'each', commonDocs: [], common: { package: '', docs: '' }, commonAi: { docs: null }, commonTouched: {},
-                test: false             // тестове приймання — окремий аркуш, не журнал
+                commonOtherDocs: [],    // інші супровідні документи — для всіх позицій (3.5.0)
+                test: false,            // тестове приймання — окремий аркуш, не журнал
+                serverRev: 0, dirty: false, createdBy: '', createdMs: 0, updatedBy: ''   // незавершене приймання на сервері (3.5.0)
             };
         }
         function newPosition(lineIndex, line) {
@@ -1506,7 +1537,7 @@ label.shot.add{cursor:pointer}
                 key: uid(), lineIndex: lineIndex || 0, line: line || null, excluded: false, excludeReason: '',
                 category: '', product: '', batch: '', quantity: q, prodDate: '', expDate: '', mBatch: '', expNote: '',
                 checks: { package: '', marking: '', docs: '', organoleptic: '' }, comment: '',
-                marking: [], docs: [], cp: { package: [], organoleptic: [] },
+                marking: [], docs: [], otherDocs: [], cp: { package: [], organoleptic: [] },
                 ai: line ? { quantity: q || null } : {}, touched: {}, matchConfidence: '', check: emptyCheck(),
                 decision: '', decisionTouched: false, condition: '', conditionDue: ''
             };
@@ -1544,12 +1575,12 @@ label.shot.add{cursor:pointer}
             }, 700);
         }
 
-        // ---------- незавершені приймання (3.4.3) ----------
-        // Кожне приймання — окрема чернетка на цьому пристрої (IndexedDB) разом із фото, що ще не на
-        // сервері. Живе протягом зміни: можна почати нове, а до попереднього повернутись — дофотографувати
-        // документ, дописати заміри, виправити й відправити. Без IndexedDB — як раніше: одна чернетка
-        // в localStorage без фото.
-        const DRAFT_TTL_MS = 14 * 60 * 60 * 1000;
+        // ---------- незавершені приймання (3.5.0): спільні для всіх контролерів ----------
+        // Сервер — головне місце: аркуш «Незавершені приймання», видно з будь-якого планшета, живуть,
+        // доки приймання не відправлять чи не видалять (понад 5 днів — щоранку лист керівництву).
+        // На пристрої — кеш у IndexedDB (разом із фото, що ще не на сервері): працює й без зв'язку,
+        // а коли зв'язок є — зміни йдуть на сервер (за ~3 с після останньої правки).
+        const CURRENT_KEY = 'qc_incoming_current';
         const Drafts = (() => {
             const DB = 'qc_incoming_drafts', STORE = 'drafts';
             let dbp = null;
@@ -1572,60 +1603,115 @@ label.shot.add{cursor:pointer}
                     t.onerror = () => rej(t.error); t.onabort = () => rej(t.error);
                 }));
             }
-            return { put: d => run('readwrite', st => st.put(d)), del: id => run('readwrite', st => st.delete(id)), all: () => run('readonly', st => st.getAll()) };
+            return { put: d => run('readwrite', st => st.put(d)), del: id => run('readwrite', st => st.delete(id)),
+                     get: id => run('readonly', st => st.get(id)), all: () => run('readonly', st => st.getAll()) };
         })();
-        let draftsCache = [];           // короткі описи чернеток для списку
-        let draftsIdb = true;
-        let saveTimer = null;
+        let serverDrafts = [], localDrafts = [], remindDays = 5;
+        let draftsIdb = true, loading = false, saveTimer = null, syncTimer = null, syncing = null, changeSeq = 0;
         function hasContent(st) {
             return !!(st.positions.length || st.invoice.id || st.header.supplier || st.header.docNum || st.transport.check || st.transport.photos.length ||
                       (st === S && (invoicePhoto || photos.files.length)));
         }
-        function draftSummary(rec) {
-            const st = rec.state, act = st.positions.filter(p => !p.excluded);
-            return { id: rec.id, ts: rec.ts, started: rec.started, test: !!st.test,
-                     supplier: st.header.supplier || (st.invoice.info && st.invoice.info['постачальник']) || '',
-                     docNum: st.header.docNum || '', positions: act.length, decided: act.filter(p => p.decision).length };
+        function setCurrent(id) { try { if (id) localStorage.setItem(CURRENT_KEY, id); else localStorage.removeItem(CURRENT_KEY); } catch (e) {} }
+        // усі списки фото в стані — для синхронізації (на сервер — лише нові, з даними) і для посилань у відповідь
+        function photoListsOf(st) {
+            const out = [st.transport.photos, st.commonDocs || [], st.commonOtherDocs || []];
+            st.positions.forEach(p => { out.push(p.marking, p.docs, p.otherDocs || [], p.cp.package, p.cp.organoleptic); });
+            return out;
+        }
+        const slimPhoto = ph => ph.link ? { id: ph.id, link: ph.link, name: ph.name, type: ph.type, pdf: ph.pdf, takenAt: ph.takenAt }
+                                        : { id: ph.id, name: ph.name, type: ph.type, data: ph.data, pdf: ph.pdf, takenAt: ph.takenAt };
+        function cleanState(st) {
+            const c = JSON.parse(JSON.stringify(st, (k, v) => k === 'promise' ? undefined : v));
+            c.positions.forEach(p => { if (p.check.state === 'running') p.check = emptyCheck(); });
+            if (c.invoice.state === 'recognizing') c.invoice.state = 'failed';
+            if (c.matching === 'running') c.matching = 'idle';
+            return c;
         }
         function draftRecord() {
-            const state = JSON.parse(JSON.stringify(S, (k, v) => k === 'promise' ? undefined : v));
-            state.positions.forEach(p => { if (p.check.state === 'running') p.check = emptyCheck(); });
-            if (state.invoice.state === 'recognizing') state.invoice.state = invoicePhoto ? 'failed' : 'none';
-            if (state.matching === 'running') state.matching = 'idle';
-            return { id: S.acceptanceId, v: 2, ts: Date.now(), started: S.ts, state: state, invoicePhoto: invoicePhoto,
-                     files: photos.files.map(f => ({ id: f.id, name: f.name, type: f.type, data: f.data })) };
+            return { id: S.acceptanceId, v: 3, ts: Date.now(), started: S.createdMs || S.ts, state: cleanState(S), invoicePhoto: invoicePhoto,
+                     files: photos.files.map(f => Object.assign({ id: f.id, name: f.name, type: f.type, data: f.data }, f.link ? { link: f.link } : {})) };
         }
-        function saveState() { clearTimeout(saveTimer); saveTimer = setTimeout(saveNow, 400); }
+        function localSummary(rec) {
+            const st = rec.state, act = st.positions.filter(p => !p.excluded);
+            return { id: rec.id, updatedMs: rec.ts, createdMs: st.createdMs || rec.started, createdBy: st.createdBy || '', updatedBy: st.updatedBy || '', test: !!st.test,
+                     supplier: st.header.supplier || (st.invoice.info && st.invoice.info['постачальник']) || '', docNum: st.header.docNum || '',
+                     positions: act.length, decided: act.filter(p => p.decision).length, rev: st.serverRev || 0, dirty: !!st.dirty };
+        }
+        function saveState() {
+            if (loading) return;
+            S.dirty = true; changeSeq++;
+            clearTimeout(saveTimer); saveTimer = setTimeout(saveNow, 400);
+        }
         function saveNow() {
             clearTimeout(saveTimer);
-            if (!hasContent(S)) return forgetDraft(S.acceptanceId);
+            if (!hasContent(S)) return Promise.resolve();
+            setCurrent(S.acceptanceId);
             const rec = draftRecord();
-            if (!draftsIdb) { saveLegacy(); return Promise.resolve(); }
-            return Drafts.put(rec).then(() => {
-                draftsCache = draftsCache.filter(d => d.id !== rec.id).concat([draftSummary(rec)]);
-                renderDrafts();
-            }).catch(() => { draftsIdb = false; saveLegacy(); });
+            localDrafts = localDrafts.filter(d => d.id !== rec.id).concat([localSummary(rec)]);
+            renderDrafts();
+            const done = draftsIdb ? Drafts.put(rec).catch(() => { draftsIdb = false; saveLegacy(); }) : Promise.resolve(saveLegacy());
+            return done.then(() => { if (S.dirty) scheduleSync(); });
+        }
+        function scheduleSync(ms) { clearTimeout(syncTimer); syncTimer = setTimeout(() => { syncDraft(); }, ms === undefined ? 3000 : ms); }
+        function canSync() { const ss = QC.auth.session && QC.auth.session(); return !!(ss && ss.token) && navigator.onLine; }
+        function applyLinks(lists, links) { lists.forEach(list => (list || []).forEach(ph => { if (ph && ph.id && links[ph.id] && !ph.link) ph.link = links[ph.id]; })); }
+        // На сервер: стан приймання, фото — посиланнями або (нові) з даними; сервер кладе їх на Drive
+        function syncDraft() {
+            clearTimeout(syncTimer);
+            if (syncing) return syncing.then(() => (S.dirty ? syncDraft() : null));
+            if (!hasContent(S) || !S.dirty || !canSync()) return Promise.resolve();
+            const mine = S, seq = changeSeq;
+            const st = cleanState(S);
+            photoListsOf(st).forEach(list => list.splice(0, list.length, ...list.map(slimPhoto)));
+            st.files = photos.files.map(slimPhoto);
+            st.invoiceDraftPhoto = S.invoice.state !== 'ready' && invoicePhoto ? slimPhoto(invoicePhoto) : null;
+            delete st.dirty;
+            syncing = QC.request('saveDraft', { id: S.acceptanceId, baseRev: S.serverRev || 0, state: st }, 120000).then(r => {
+                noteVersion(r);
+                if (S !== mine) return;
+                if (r.conflict) return onConflict(r);
+                if (r.gone) return onGone();
+                S.serverRev = r.rev; S.createdBy = r.createdBy || S.createdBy; S.createdMs = r.createdMs || S.createdMs; S.updatedBy = r.updatedBy;
+                applyLinks(photoListsOf(S).concat([photos.files, invoicePhoto ? [invoicePhoto] : []]), r.links || {});
+                if (changeSeq === seq) S.dirty = false;
+                serverDrafts = serverDrafts.filter(d => d.id !== S.acceptanceId).concat([Object.assign(currentSummary(), { rev: r.rev, updatedMs: r.updatedMs, updatedBy: r.updatedBy })]);
+                return saveNowSilently();
+            }).catch(() => { /* немає зв'язку чи сервер старий — спробуємо пізніше */ if (S === mine) scheduleSync(60000); })
+              .then(() => { syncing = null; renderDrafts(); });
+            return syncing;
+        }
+        function saveNowSilently() { const d = S.dirty; return saveNow().then(() => { S.dirty = d; }); }
+        function onConflict(r) {
+            const when = r.updatedMs ? new Date(r.updatedMs).toLocaleTimeString('uk-UA', { hour: '2-digit', minute: '2-digit' }) : '';
+            if (confirm('Це приймання щойно змінив(ла) ' + (r.updatedBy || 'інший контролер') + (when ? ' о ' + when : '') + '.\n\nOK — відкрити їхню версію (ваші останні зміни буде втрачено).\nСкасувати — залишити вашу і записати поверх.')) {
+                return openServerDraft(S.acceptanceId, true);
+            }
+            S.serverRev = r.rev; S.dirty = true; scheduleSync(100);
+        }
+        function onGone() {
+            if (confirm('Це приймання вже відправили або видалили з іншого планшета.\n\nOK — зберегти вашу копію як нове незавершене приймання.\nСкасувати — закрити її.')) {
+                const old = S.acceptanceId;
+                Drafts.del(old).catch(() => {});
+                S.acceptanceId = uid(); S.serverRev = 0; S.createdBy = ''; S.createdMs = 0; S.dirty = true;
+                localDrafts = localDrafts.filter(d => d.id !== old);
+                return saveNow();
+            }
+            return forgetDraft(S.acceptanceId).then(() => resetToNew());
         }
         function forgetDraft(id) {
-            draftsCache = draftsCache.filter(d => d.id !== id);
+            localDrafts = localDrafts.filter(d => d.id !== id);
+            serverDrafts = serverDrafts.filter(d => d.id !== id);
             renderDrafts();
             try { localStorage.removeItem(STATE_KEY); } catch (e) {}
             return draftsIdb ? Drafts.del(id).catch(() => {}) : Promise.resolve();
         }
         function clearDraft() { forgetDraft(S.acceptanceId); }
-        // запасний шлях (без IndexedDB): одна чернетка, фото — лише ті, що вже на сервері
+        // запасний шлях (без IndexedDB): одна чернетка в localStorage, фото — лише ті, що вже на сервері
         function saveLegacy() {
             try {
-                const copy = JSON.parse(JSON.stringify(S, (k, v) => (k === 'data' || k === 'thumb' || k === 'promise') ? undefined : v));
-                const keep = list => (list || []).filter(x => x && x.link);
-                copy.transport.photos = keep(copy.transport.photos);
-                copy.commonDocs = keep(copy.commonDocs);
-                copy.positions.forEach(p => {
-                    p.marking = keep(p.marking); p.docs = keep(p.docs);
-                    p.cp.package = keep(p.cp.package); p.cp.organoleptic = keep(p.cp.organoleptic);
-                    if (p.check.state === 'running') p.check = emptyCheck();
-                });
-                if (copy.invoice.state === 'recognizing') copy.invoice.state = invoicePhoto ? 'failed' : 'none';
+                const copy = JSON.parse(JSON.stringify(cleanState(S), (k, v) => (k === 'data' || k === 'thumb') ? undefined : v));
+                photoListsOf(copy).forEach(list => list.splice(0, list.length, ...list.filter(x => x && x.link)));
                 copy.ts = Date.now();
                 localStorage.setItem(STATE_KEY, JSON.stringify(copy));
             } catch (e) { /* приватний режим / переповнення */ }
@@ -1633,101 +1719,196 @@ label.shot.add{cursor:pointer}
         function readLegacy() {
             let d = null;
             try { d = JSON.parse(localStorage.getItem(STATE_KEY) || 'null'); } catch (e) { return null; }
-            if (!d || d.v !== 1 || Date.now() - d.ts > DRAFT_TTL_MS || (!d.positions.length && !d.invoice.id && !d.header.supplier)) {
-                try { localStorage.removeItem(STATE_KEY); } catch (e) {}
-                return null;
-            }
+            if (!d || d.v !== 1 || (!d.positions.length && !d.invoice.id && !d.header.supplier)) { try { localStorage.removeItem(STATE_KEY); } catch (e) {} return null; }
             return d;
         }
+        // поле під курсором рендер не чіпає (щоб не збивати введення) — перед заміною стану знімаємо фокус
+        function blurField() { const a = document.activeElement; if (a && a !== document.body && a.blur) a.blur(); }
         function loadRecord(rec) {
-            Object.keys(checkTimers).forEach(k => clearTimeout(checkTimers[k]));
-            S = Object.assign(newState(), rec.state);
-            if (!S.common) S.common = { package: '', docs: '' };
-            S.positions.forEach(p => { if (!p.check) p.check = emptyCheck(); });
-            invoicePhoto = rec.invoicePhoto || null; invoicePromise = null; pendingData = null; commonUpload = null;
-            photos.restore(rec.files || []);
-            renderAll();
-            S.positions.forEach(p => scheduleCheck(p));
+            loading = true;
+            blurField();
+            try {
+                Object.keys(checkTimers).forEach(k => clearTimeout(checkTimers[k]));
+                clearTimeout(syncTimer);
+                S = Object.assign(newState(), rec.state);
+                if (!S.common) S.common = { package: '', docs: '' };
+                if (!S.commonOtherDocs) S.commonOtherDocs = [];
+                S.positions.forEach(p => { if (!p.check) p.check = emptyCheck(); if (!p.otherDocs) p.otherDocs = []; });
+                invoicePhoto = rec.invoicePhoto || null; invoicePromise = null; pendingData = null; commonUpload = null;
+                photos.restore(rec.files || []);
+                $('inc-datetime').value = S.header.datetime;
+                renderAll();
+                S.positions.forEach(p => scheduleCheck(p));
+            } finally { loading = false; }
+            setCurrent(S.acceptanceId);
             renderDrafts();
+            if (S.dirty) scheduleSync(1500);
+        }
+        function recordFromServer(r) {
+            const st = r.state || {};
+            const files = st.files || [], inv = st.invoiceDraftPhoto || null;
+            delete st.files; delete st.invoiceDraftPhoto;
+            Object.assign(st, { serverRev: r.rev, dirty: false, createdBy: r.createdBy, createdMs: r.createdMs, updatedBy: r.updatedBy });
+            return { id: r.id, v: 3, ts: r.updatedMs || Date.now(), started: r.createdMs || Date.now(), state: st, files: files, invoicePhoto: inv };
+        }
+        function openServerDraft(id, quiet) {
+            return QC.request('getDraft', { id: id }, 60000).then(r => {
+                noteVersion(r);
+                if (r.gone) { showToast('Цього приймання вже немає: відправили чи видалили з іншого планшета', true); return forgetDraft(id).then(() => { if (S.acceptanceId === id) resetToNew(); loadDrafts(); }); }
+                const rec = recordFromServer(r);
+                loadRecord(rec);
+                if (draftsIdb) Drafts.put(rec).catch(() => {});
+                if (!quiet) showToast('Відкрито: ' + (r.supplier || 'приймання') + (r.updatedBy ? ' — востаннє змінив(ла) ' + r.updatedBy : ''));
+            });
         }
         // ШІ ще працює — перемикатись не даємо: відповідь лягла б не в те приймання
         function aiBusy() {
             return S.invoice.state === 'recognizing' || S.matching === 'running' || !!commonUpload || S.positions.some(p => p.check.state === 'running');
         }
-        function switchDraft(id) {
-            if (id === S.acceptanceId) return;
+        function flushCurrent() { return Promise.resolve(saveNow()).then(() => syncDraft()).catch(() => {}); }
+        function resetToNew() {
+            blurField();
+            Object.keys(checkTimers).forEach(k => clearTimeout(checkTimers[k]));
+            clearTimeout(syncTimer); clearTimeout(saveTimer);
+            S = newState(); invoicePhoto = null; invoicePromise = null; pendingData = null; commonUpload = null;
+            photos.clear();
+            $('inc-datetime').value = S.header.datetime;
+            renderAll(); renderDrafts();
+            setCurrent(S.acceptanceId);
+        }
+        function openDraft(id) {
+            if (id === S.acceptanceId) { closeModal('draftsModal'); return; }
             if (aiBusy()) { showToast('Зачекайте, поки ШІ закінчить перевірку, — тоді перемкніться', true); return; }
-            Promise.resolve(saveNow()).then(() => Drafts.all()).then(list => {
-                const rec = (list || []).find(d => d.id === id);
-                if (!rec) { showToast('Цього приймання вже немає на пристрої', true); draftsCache = draftsCache.filter(d => d.id !== id); renderDrafts(); return; }
-                loadRecord(rec);
-                window.scrollTo({ top: 0, behavior: 'smooth' });
-                showToast('Відкрито: ' + (draftSummary(rec).supplier || 'приймання') + ' — продовжуйте з того місця');
-            }).catch(() => showToast('Не вдалося відкрити приймання', true));
+            closeModal('draftsModal');
+            flushCurrent().then(() => (draftsIdb ? Drafts.get(id).catch(() => null) : null)).then(local => {
+                const onServer = serverDrafts.find(d => d.id === id);
+                // свої незбережені на сервері зміни — з пристрою; інакше — свіжа версія з сервера
+                if (local && (!onServer || (local.state.dirty && (local.state.serverRev || 0) >= onServer.rev) || !canSync())) {
+                    loadRecord(local); showToast('Відкрито: ' + (localSummary(local).supplier || 'приймання'));
+                    return;
+                }
+                if (!canSync()) { showToast('Немає зв\'язку — це приймання ще не відкривали на цьому планшеті', true); return; }
+                return openServerDraft(id);
+            }).then(() => window.scrollTo({ top: 0, behavior: 'smooth' }))
+              .catch(() => showToast('Не вдалося відкрити приймання', true));
         }
         function startNewAcceptance() {
             if (aiBusy()) { showToast('Зачекайте, поки ШІ закінчить перевірку, — тоді почніть нове', true); return; }
-            Promise.resolve(saveNow()).then(() => {
-                Object.keys(checkTimers).forEach(k => clearTimeout(checkTimers[k]));
-                S = newState(); invoicePhoto = null; invoicePromise = null; pendingData = null; commonUpload = null;
-                photos.clear();
-                renderAll(); renderDrafts();
+            closeModal('draftsModal');
+            flushCurrent().then(() => {
+                const had = hasContent(S);
+                resetToNew();
                 window.scrollTo({ top: 0, behavior: 'smooth' });
-                showToast('Почато нове приймання. Попереднє — у «Незавершені приймання»');
+                showToast(had ? 'Почато нове приймання. Попереднє — у «📋 Незавершені»' : 'Почато нове приймання');
             });
         }
         function deleteDraft(id) {
-            const d = draftsCache.find(x => x.id === id);
-            if (!confirm('Видалити незавершене приймання' + (d && d.supplier ? ' «' + d.supplier + '»' : '') + '?\nДані й фото з нього зникнуть, на сервер нічого не піде.')) return;
-            forgetDraft(id).then(() => showToast('Незавершене приймання видалено'));
+            const d = mergedDrafts().find(x => x.id === id);
+            if (!confirm('Видалити незавершене приймання' + (d && d.supplier ? ' «' + d.supplier + '»' : '') + '?\nВоно зникне для всіх контролерів; дані й фото з нього — теж. На сервер у журнал нічого не піде.')) return;
+            const onServer = serverDrafts.some(x => x.id === id) || (id === S.acceptanceId && S.serverRev);
+            (onServer && canSync() ? QC.request('deleteDraft', { id: id }, 60000) : Promise.resolve()).then(() => forgetDraft(id)).then(() => {
+                if (id === S.acceptanceId) resetToNew();
+                showToast('Незавершене приймання видалено');
+            }).catch(err => showToast('Не вдалося видалити: ' + ((err && err.message) || 'збій'), true));
         }
-        function hhmm(ts) { return ts ? new Date(ts).toLocaleTimeString('uk-UA', { hour: '2-digit', minute: '2-digit' }) : ''; }
-        function renderDrafts() {
-            const box = $('draftsPanel');
-            if (!box) return;
+        function currentSummary() {
+            const act = S.positions.filter(p => !p.excluded);
+            return { id: S.acceptanceId, current: true, supplier: S.header.supplier || (S.invoice.info && S.invoice.info['постачальник']) || '', docNum: S.header.docNum || '',
+                     positions: act.length, decided: act.filter(p => p.decision).length, test: !!S.test, createdBy: S.createdBy || '', createdMs: S.createdMs || S.ts,
+                     updatedBy: S.updatedBy || '', updatedMs: Date.now(), rev: S.serverRev || 0 };
+        }
+        function mergedDrafts() {
+            const map = {};
+            serverDrafts.forEach(d => { map[d.id] = Object.assign({}, d, { server: true }); });
+            localDrafts.forEach(d => { if (!map[d.id]) map[d.id] = Object.assign({}, d, { server: false }); else if (d.dirty) map[d.id].dirty = true; });
+            if (hasContent(S)) map[S.acceptanceId] = Object.assign(map[S.acceptanceId] || { server: false }, currentSummary(), { server: !!(map[S.acceptanceId] && map[S.acceptanceId].server) || !!S.serverRev });
             const now = Date.now();
-            const others = draftsCache.filter(d => d.id !== S.acceptanceId && now - d.ts <= DRAFT_TTL_MS).sort((a, b) => b.ts - a.ts);
-            const cur = hasContent(S);
-            box.classList.toggle('hidden', !others.length && !cur);
-            $('draftsCount').textContent = others.length ? String(others.length) : '';
-            $('draftsList').innerHTML = others.map(d => '<div class="draft"><button type="button" class="draft-open" data-draft="' + esc(d.id) + '"><b>' + (d.test ? '🧪 ' : '') +
-                esc(d.supplier || 'Постачальник ще не вказаний') + (d.docNum ? ' · № ' + esc(d.docNum) : '') + '</b><span>почато ' + hhmm(d.started) + ' · змінено ' + hhmm(d.ts) +
-                ' · позицій ' + d.positions + (d.positions ? ', рішень ' + d.decided + ' з ' + d.positions : '') + '</span></button>' +
-                '<button type="button" class="draft-del" data-draft-del="' + esc(d.id) + '" title="Видалити">✕</button></div>').join('');
-            $('draftsHead').classList.toggle('hidden', !others.length);          // інших немає — лише кнопка «Нове приймання»
-            $('newAcceptanceBtn').classList.toggle('hidden', !cur);
+            return Object.values(map).map(d => Object.assign(d, { ageDays: d.createdMs ? Math.floor((now - d.createdMs) / 86400000) : 0 }))
+                .sort((a, b) => (b.current ? 1 : 0) - (a.current ? 1 : 0) || (b.updatedMs || 0) - (a.updatedMs || 0));
+        }
+        function dm(ts) { return ts ? new Date(ts).toLocaleString('uk-UA', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).replace(',', '') : ''; }
+        function renderDrafts() {
+            const btn = $('draftsBtn');
+            if (!btn) return;
+            const list = mergedDrafts(), old = list.filter(d => !d.test && d.ageDays >= remindDays).length;
+            $('draftsBadge').textContent = String(list.length);
+            btn.classList.toggle('zero', !list.length);
+            btn.classList.toggle('over', !!old);
+            btn.title = list.length ? 'Незавершені приймання: ' + list.length + (old ? ', понад ' + remindDays + ' днів: ' + old : '') : 'Незавершених приймань немає';
+            $('draftsList').innerHTML = list.length ? list.map(d => '<div class="draft' + (d.current ? ' cur' : '') + (!d.test && d.ageDays >= remindDays ? ' old' : '') + '">' +
+                '<button type="button" class="draft-open" data-draft="' + esc(d.id) + '"><b>' + (d.test ? '🧪 ' : '') + esc(d.supplier || 'Постачальник ще не вказаний') + (d.docNum ? ' · № ' + esc(d.docNum) : '') +
+                (d.ageDays >= 1 ? ' <i class="age">' + d.ageDays + ' дн.</i>' : '') + '</b>' +
+                '<span>почав ' + esc(d.createdBy || '—') + ' ' + dm(d.createdMs) + (d.updatedBy && d.updatedBy !== d.createdBy ? ' · змінив ' + esc(d.updatedBy) + ' ' + dm(d.updatedMs) : '') + '</span>' +
+                '<span>позицій ' + d.positions + (d.positions ? ', рішень ' + d.decided + ' з ' + d.positions : '') +
+                (d.current ? ' · <b class="now">відкрите зараз</b>' : '') + (!d.server ? ' · лише на цьому планшеті' : '') + '</span></button>' +
+                '<button type="button" class="draft-del" data-draft-del="' + esc(d.id) + '" title="Видалити">✕</button></div>').join('')
+                : '<div class="hint">Незавершених приймань немає.</div>';
         }
         document.addEventListener('click', e => {
-            const o = e.target.closest && e.target.closest('[data-draft]'); if (o) { switchDraft(o.dataset.draft); return; }
+            const o = e.target.closest && e.target.closest('[data-draft]'); if (o) { openDraft(o.dataset.draft); return; }
             const x = e.target.closest && e.target.closest('[data-draft-del]'); if (x) deleteDraft(x.dataset.draftDel);
         });
-        // Під час запуску: перенести чернетку старої версії, прибрати прострочені, відкрити останню змінену
+        // Список із сервера; що видалили чи відправили з інших планшетів — прибираємо й тут
+        function loadDrafts() {
+            if (!canSync()) return Promise.resolve();
+            return QC.request('listDrafts', {}, 30000).then(r => {
+                noteVersion(r);
+                serverDrafts = r.items || []; remindDays = r.remindDays || 5;
+                const ids = new Set(serverDrafts.map(d => d.id));
+                const gone = localDrafts.filter(d => d.rev > 0 && !ids.has(d.id) && d.id !== S.acceptanceId);
+                gone.forEach(d => { Drafts.del(d.id).catch(() => {}); });
+                localDrafts = localDrafts.filter(d => !gone.includes(d));
+                // відкрите зараз змінили на іншому планшеті, а тут правок немає — підтягуємо їхню версію
+                const mineSrv = serverDrafts.find(d => d.id === S.acceptanceId);
+                if (mineSrv && S.serverRev && mineSrv.rev > S.serverRev && !S.dirty && !aiBusy()) {
+                    openServerDraft(S.acceptanceId, true).then(() => showToast('Оновлено: зміни від ' + (mineSrv.updatedBy || 'іншого контролера')));
+                }
+                // приймання, початі на цьому планшеті без зв'язку, — на сервер
+                if (draftsIdb) Drafts.all().then(list => (list || []).filter(rec => !(rec.state.serverRev > 0) && rec.id !== S.acceptanceId).forEach(syncStored)).catch(() => {});
+                renderDrafts();
+            }).catch(() => { /* старий сервер чи без зв'язку */ });
+        }
+        function syncStored(rec) {
+            const st = JSON.parse(JSON.stringify(rec.state));
+            photoListsOf(st).forEach(list => list.splice(0, list.length, ...list.map(slimPhoto)));
+            st.files = (rec.files || []).map(slimPhoto);
+            st.invoiceDraftPhoto = st.invoice.state !== 'ready' && rec.invoicePhoto ? slimPhoto(rec.invoicePhoto) : null;
+            delete st.dirty;
+            return QC.request('saveDraft', { id: rec.id, baseRev: 0, state: st }, 120000).then(r => {
+                if (!r || r.conflict || r.gone || !r.rev) return;
+                rec.state.serverRev = r.rev; rec.state.dirty = false; rec.state.createdBy = r.createdBy; rec.state.createdMs = r.createdMs;
+                applyLinks(photoListsOf(rec.state).concat([rec.files || [], rec.invoicePhoto ? [rec.invoicePhoto] : []]), r.links || {});
+                return Drafts.put(rec).then(() => { localDrafts = localDrafts.filter(d => d.id !== rec.id).concat([localSummary(rec)]); loadDrafts(); });
+            }).catch(() => {});
+        }
+        setInterval(() => { if (document.visibilityState === 'visible') loadDrafts(); }, 2 * 60 * 1000);
+        document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushCurrent(); });
+        // Під час запуску: перенести чернетку старої версії, відкрити те, над чим працював цей планшет
         function restoreDrafts() {
             const legacy = readLegacy();
             return Drafts.all().then(list => {
                 list = list || [];
-                const now = Date.now();
-                const fresh = list.filter(d => now - d.ts <= DRAFT_TTL_MS);
-                list.filter(d => now - d.ts > DRAFT_TTL_MS).forEach(d => Drafts.del(d.id).catch(() => {}));
-                if (legacy && !fresh.some(d => d.id === legacy.acceptanceId)) {
-                    const rec = { id: legacy.acceptanceId, v: 2, ts: legacy.ts, started: legacy.ts, state: legacy, invoicePhoto: null, files: [] };
-                    fresh.push(rec);
-                    return Drafts.put(rec).then(() => { try { localStorage.removeItem(STATE_KEY); } catch (e) {} return fresh; });
+                if (legacy && !list.some(d => d.id === legacy.acceptanceId)) {
+                    const rec = { id: legacy.acceptanceId, v: 3, ts: legacy.ts, started: legacy.ts, state: Object.assign(legacy, { dirty: true }), invoicePhoto: null, files: [] };
+                    list.push(rec);
+                    try { localStorage.setItem(CURRENT_KEY, rec.id); localStorage.removeItem(STATE_KEY); } catch (e) {}
+                    return Drafts.put(rec).then(() => list);
                 }
-                return fresh;
-            }).then(fresh => {
-                draftsCache = fresh.map(draftSummary);
-                if (!fresh.length) { renderDrafts(); return; }
-                const last = fresh.slice().sort((a, b) => b.ts - a.ts)[0];
-                if (!hasContent(S)) loadRecord(last);
+                return list;
+            }).then(list => {
+                localDrafts = list.map(localSummary);
+                let cur = null;
+                try { cur = localStorage.getItem(CURRENT_KEY); } catch (e) {}
+                const rec = list.find(r => r.id === cur);
+                if (rec && !hasContent(S)) {
+                    loadRecord(rec);
+                    showToast('Відкрито незавершене приймання' + (localSummary(rec).supplier ? ': ' + localSummary(rec).supplier : ''));
+                }
                 renderDrafts();
-                const more = fresh.length - 1;
-                showToast('Відкрито незавершене приймання' + (draftSummary(last).supplier ? ': ' + draftSummary(last).supplier : '') +
-                    (more ? '. Ще ' + more + ' — у списку «Незавершені приймання»' : ''));
+                loadDrafts();
             }).catch(() => {
-                // без IndexedDB — як було: одна чернетка в localStorage
-                draftsIdb = false;
-                if (!legacy) return;
+                draftsIdb = false;                  // без IndexedDB — як було: одна чернетка в localStorage
+                if (!legacy) return loadDrafts();
                 if (!confirm('Знайдено незавершене приймання.\nВідновити його?\n\nФото, які ще не потрапили на сервер, у чернетці не зберігаються.')) { try { localStorage.removeItem(STATE_KEY); } catch (e) {} return; }
                 loadRecord({ state: legacy, invoicePhoto: null, files: [] });
                 showToast('Чернетку відновлено');
@@ -1767,7 +1948,9 @@ label.shot.add{cursor:pointer}
         // Для файлу «щойно зроблене» не вимагаємо: сертифікати й накладні часто приходять PDF-кою.
         const PDF_MAX_BYTES = 8 * 1024 * 1024;
         const PDF_THUMB = 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96"><rect width="96" height="96" rx="10" fill="#1e293b"/><text x="48" y="58" font-size="26" text-anchor="middle" fill="#f87171" font-family="Arial" font-weight="700">PDF</text></svg>');
-        const DOC_FILE_KINDS = ['docs', 'common-docs', 'fulfill-docs'];
+        const DOC_FILE_KINDS = ['docs', 'common-docs', 'fulfill-docs', 'other-docs', 'common-other-docs'];
+        const MAX_DOC_PAGES = 6;            // сертифікат якості й інші документи — до 6 сторінок/файлів
+        const SAVED_THUMB = 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96"><rect width="96" height="96" rx="10" fill="#1e293b"/><text x="48" y="54" font-size="16" text-anchor="middle" fill="#94a3b8" font-family="Arial">на сервері</text></svg>');
         function docFromFile(file, label, fromFile) {
             if (file.type === 'application/pdf' || /\.pdf$/i.test(file.name || '')) {
                 if (file.size > PDF_MAX_BYTES) return Promise.reject(new Error('PDF завеликий (' + (file.size / 1048576).toFixed(1) + ' МБ), максимум 8 МБ'));
@@ -1787,6 +1970,7 @@ label.shot.add{cursor:pointer}
             input.value = '';
             if (!file || !QC.auth.require()) return;
             docFromFile(file, 'Накладна', fromFile).then(photo => {
+                photo.id = uid();
                 invoicePhoto = photo;
                 S.invoice = { state: 'recognizing', id: '', photoLink: '', info: null, error: '', startedAt: Date.now() };
                 renderInvoice(); renderGate(); saveState();
@@ -2093,7 +2277,7 @@ label.shot.add{cursor:pointer}
             st.innerHTML = html; st.className = 'inv-status' + (mood ? ' ' + mood : '');
             box.classList.toggle('ok', inv.state === 'ready'); box.classList.toggle('busy', inv.state === 'recognizing'); box.classList.toggle('bad', inv.state === 'failed');
             const prev = $('invPreview');
-            if (invoicePhoto) { prev.querySelector('img').src = invoicePhoto.pdf ? PDF_THUMB : invoicePhoto.data; prev.classList.remove('hidden'); }
+            if (invoicePhoto) { prev.querySelector('img').src = invoicePhoto.pdf ? PDF_THUMB : (invoicePhoto.data || SAVED_THUMB); prev.classList.remove('hidden'); }
             else { prev.querySelector('img').removeAttribute('src'); prev.classList.add('hidden'); }
             fillHeader();
         }
@@ -2126,7 +2310,8 @@ label.shot.add{cursor:pointer}
             box.dataset.sig = sig;
             let html = '';
             list.forEach((ph, i) => {
-                html += '<div class="shot">' + (ph.thumb || ph.data ? '<img src="' + (ph.thumb || ph.data) + '" alt="">' : '<span class="saved">📎<br>на сервері</span>') +
+                html += '<div class="shot">' + (ph.thumb || ph.data ? '<img src="' + (ph.thumb || ph.data) + '" alt="">'
+                    : (ph.link ? '<a class="saved" href="' + esc(ph.link) + '" target="_blank" rel="noopener" title="Відкрити з Drive">' + (ph.pdf ? '📄' : '📎') + '<br>відкрити</a>' : '<span class="saved">📎<br>на сервері</span>')) +
                     '<button type="button" class="x" data-photo-remove="' + kind + '" data-i="' + i + '"' + (key ? ' data-key="' + key + '"' : '') + ' title="Видалити">✕</button></div>';
             });
             if (list.length < (max || MAX_SHOTS)) {
@@ -2134,7 +2319,7 @@ label.shot.add{cursor:pointer}
                     '<input type="file" accept="image/*" capture="environment" class="hidden" data-photo-input="' + kind + '"' + (key ? ' data-key="' + key + '"' : '') + '></label>';
                 if (DOC_FILE_KINDS.indexOf(kind) !== -1) {
                     html += '<label class="shot add file' + (need ? ' need' : '') + '"><span class="plus">📎</span>файл / PDF' +
-                        '<input type="file" accept="image/*,application/pdf" class="hidden" data-photo-input="' + kind + '" data-file="1"' + (key ? ' data-key="' + key + '"' : '') + '></label>';
+                        '<input type="file" accept="image/*,application/pdf" multiple class="hidden" data-photo-input="' + kind + '" data-file="1"' + (key ? ' data-key="' + key + '"' : '') + '></label>';
                 }
             }
             box.innerHTML = html;
@@ -2147,6 +2332,11 @@ label.shot.add{cursor:pointer}
         function posHead(p, n, btn) {
             return '<div class="pos-h"><span class="pos-n">' + pad2(n) + '</span><span class="pos-title">Позиція ' + n + (p.lineIndex ? ' · рядок ' + p.lineIndex : '') + '</span>' + btn + '</div>' +
                 '<div class="pos-line">' + esc(lineText(p)) + '</div>';
+        }
+        // Інші супровідні документи (3.5.0): ТТН, ветсвідоцтво, декларація… — необов'язкові, лише зберігаються й ідуть у лист
+        function otherDocsRow(kind, suffix) {
+            return '<div class="row other-docs"><label class="lab">📎 Інші супровідні документи' + (suffix || '') + ' <span class="opt">необовʼязково</span></label>' +
+                '<div class="cp-shots" data-strip="' + kind + '"></div><div class="hint">ТТН, ветеринарне свідоцтво, декларація, сертифікат відповідності… — фото або PDF, до ' + MAX_DOC_PAGES + '.</div></div>';
         }
         // Блок контрольної точки позиції: заголовок, вміст (фото, дати) і кнопки ✅/❌, далі — що після кнопок
         function cpBlock(p, name, before, after) {
@@ -2180,9 +2370,9 @@ label.shot.add{cursor:pointer}
                     '<div><label class="lab">Придатний до <span data-tag="expDate"></span></label><input class="field mono" type="date" data-f="expDate"><div class="hint" data-hint="exp"></div></div></div>' +
                     '<div class="shelf" data-shelf></div>', '') +
                 (commonMode()
-                    ? '<div class="cp"><div class="cp-h"><span class="cp-t">' + CP.docs.label + '</span></div><div class="common-note">📄 Документ якості — один на всі позиції: фото і позначка «Документи» у блоці «Спільне для всіх позицій».</div></div>'
-                    : cpBlock(p, 'docs', '<div class="row"><label class="lab">📷 Документ якості <span class="req">*</span></label><div class="cp-shots" data-strip="docs"></div>' +
-                      '<div class="hint" data-hint="docs">Сертифікат / посвідчення якості — фото або PDF, до 3 сторінок. Немає документа — позначте нижче «❌ Відсутні».</div></div>', '')) +
+                    ? '<div class="cp" data-block="docs"><div class="cp-h"><span class="cp-t">' + CP.docs.label + '</span></div><div class="common-note">📄 Документ якості — один на всі позиції: фото і позначка «Документи» у блоці «Спільне для всіх позицій».</div>' + otherDocsRow('other-docs') + '</div>'
+                    : cpBlock(p, 'docs', '<div class="row"><label class="lab">📷 Сертифікат / документ якості <span class="req">*</span></label><div class="cp-shots" data-strip="docs"></div>' +
+                      '<div class="hint" data-hint="docs">Фото або PDF, до ' + MAX_DOC_PAGES + ' сторінок — можна вибрати кілька файлів одразу. Немає документа — позначте нижче «❌ Відсутні».</div></div>', otherDocsRow('other-docs'))) +
                 '<div class="ai-box" data-ai></div>' +
                 cpBlock(p, 'organoleptic', '', '<div class="cp-shots-wrap"><div class="cp-shots" data-strip="cp-organoleptic"></div></div>') +
                 '<div class="cp dec"><div class="cp-h"><span class="cp-t">Рішення <span class="req">*</span></span><span class="dec-auto" data-hint="decision"></span></div>' +
@@ -2216,6 +2406,7 @@ label.shot.add{cursor:pointer}
             if (box.dataset.shape !== shape) { box.dataset.shape = shape; box.innerHTML = show ? commonHtml() : ''; }
             if (!show) return;
             segState('package', S.common.package, box);
+            renderStrip(box.querySelector('[data-strip="common-other-docs"]'), S.commonOtherDocs || (S.commonOtherDocs = []), 'common-other-docs', null, false, MAX_DOC_PAGES);
             box.querySelectorAll('.segs[data-seg="docsMode"] button').forEach(b => b.classList.toggle('on', b.dataset.val === S.docsMode));
             if (cm) {
                 segState('docs', S.common.docs, box);
@@ -2242,6 +2433,7 @@ label.shot.add{cursor:pointer}
                       '<div class="ai-box" id="commonAi"></div>' +
                       '<div class="cp"><div class="cp-h"><span class="cp-t">' + CP.docs.label + ' — усім позиціям <span class="req">*</span></span><span id="tagCommonDocs"></span></div>' + cpButtons('docs', S.common.docs, null, true) + '</div>'
                     : '<div class="hint">Маркування й органолептика — у кожній позиції окремо.</div>') +
+                otherDocsRow('common-other-docs', ' — для всіх позицій') +
                 '</div></section>';
         }
         function fillCommonAi() {
@@ -2296,11 +2488,12 @@ label.shot.add{cursor:pointer}
             el.querySelector('[data-hint="exp"]').textContent = p.expNote && !p.touched.expDate ? p.expNote : '';
             renderStrip(el.querySelector('[data-strip="marking"]'), p.marking, 'marking', p.key, !p.marking.length);
             if (!commonMode()) {
-                renderStrip(el.querySelector('[data-strip="docs"]'), p.docs, 'docs', p.key, !p.docs.length && !docsAbsent(p));
+                renderStrip(el.querySelector('[data-strip="docs"]'), p.docs, 'docs', p.key, !p.docs.length && !docsAbsent(p), MAX_DOC_PAGES);
                 el.querySelector('[data-hint="docs"]').classList.toggle('done', docsAbsent(p));
                 if (docsAbsent(p)) el.querySelector('[data-hint="docs"]').textContent = 'Документа якості немає — фото не потрібне, у звірці буде «❌ документ якості відсутній».';
             }
             ['package', 'organoleptic'].forEach(n => renderStrip(el.querySelector('[data-strip="cp-' + n + '"]'), p.cp[n], 'cp-' + n, p.key, false));
+            renderStrip(el.querySelector('[data-strip="other-docs"]'), p.otherDocs || (p.otherDocs = []), 'other-docs', p.key, false, MAX_DOC_PAGES);
             const pk = el.querySelector('[data-hint="package"]');
             if (pk) pk.textContent = S.common.package && !p.touched.package && p.checks.package === S.common.package ? 'Позначено для всіх позицій' : '';
             fillAi(p);
@@ -2418,79 +2611,62 @@ label.shot.add{cursor:pointer}
             else if (p.decision === 'conditional' && !String(p.condition).trim()) m.push('що чекаємо (умова)');
             return m;
         }
-        let lastVerdict = null;
+        // «Шлюз приймання» прибрано (3.5.0): лишилась кнопка «Відправити», червона, якщо є ❌
         function renderGate() {
-            const rail = $('gateRail'), list = active();
-            const segs = [{ tag: 'ТРАНСП', cls: S.transport.check ? (S.transport.check.indexOf('❌') === 0 ? 'fail' : 'pass') : '' }];
-            const flags = [];
-            if (S.transport.check.indexOf('❌') === 0) flags.push('Транспорт ❌');
-            let ready = 0, running = 0;
-            list.forEach(p => {
-                const n = S.positions.indexOf(p) + 1;
-                const bad = POS_CPS.some(c => String(p.checks[c]).indexOf('❌') === 0) || (p.check.state === 'done' && p.check.status === 'mismatch') || p.decision === 'returned';
-                const done = !posMissing(p).length;
-                if (done) ready++;
-                if (p.check.state === 'running') running++;
-                segs.push({ tag: 'П' + n, cls: bad ? 'fail' : (done ? 'pass' : '') });
-                POS_CPS.forEach(c => { if (String(p.checks[c]).indexOf('❌') === 0) flags.push('П' + n + ' · ' + CP[c].label.split(' ')[0].toLowerCase() + ' ❌'); });
-                if (p.check.state === 'done' && p.check.status !== 'ok') flags.push('П' + n + ' · ШІ: ' + p.check.text.slice(0, 60));
-                if (articleMismatch(p)) flags.push('П' + n + ' · артикул ⚠️');
-                const sh = shelfOf(p);
-                if (sh.level === 'bad') flags.push('П' + n + ' · термін ❌'); else if (sh.level === 'warn') flags.push('П' + n + ' · термін ⚠️');
-                if (p.decision === 'returned') flags.push('П' + n + ' · повернення'); else if (p.decision === 'conditional') flags.push('П' + n + ' · умовно');
-            });
-            rail.innerHTML = segs.map(s => '<div class="seg' + (s.cls ? ' ' + s.cls : '') + '"><i>' + esc(s.tag) + '</i></div>').join('');
-            const word = $('verdictWord'), meta = $('verdictMeta'), rim = $('gateRim'), send = $('mainSend');
-            meta.innerHTML = list.length ? 'готово <b class="mono">' + ready + '/' + list.length + '</b> ' + plural(list.length, 'позиція', 'позиції', 'позицій') : 'позицій ще немає';
-            const anyBad = segs.some(s => s.cls === 'fail');
-            const complete = list.length && ready === list.length && S.transport.check && S.invoice.state !== 'none' && !commonMissing().length;
-            const verdict = running ? 'warn' : (anyBad ? 'bad' : (complete ? 'ok' : 'idle'));
-            word.className = 'word ' + verdict;
-            word.textContent = { idle: 'ОЧІКУЄ', warn: 'ПЕРЕВІРКА ШІ', ok: 'ПРИЙНЯТО', bad: 'Є НЕВІДПОВІДНОСТІ' }[verdict];
-            rim.className = 'rim' + (verdict === 'ok' ? ' ok' : (verdict === 'bad' ? ' bad' : ''));
-            if (verdict !== lastVerdict && lastVerdict !== null) { word.classList.add('just'); setTimeout(() => word.classList.remove('just'), 400); }
-            lastVerdict = verdict;
+            const list = active(), send = $('mainSend');
+            const anyBad = S.transport.check.indexOf('❌') === 0 || list.some(p => POS_CPS.some(c => String(p.checks[c]).indexOf('❌') === 0) ||
+                (p.check.state === 'done' && p.check.status === 'mismatch') || p.decision === 'returned');
             send.disabled = S.invoice.state === 'none' && !S.positions.length;
             send.className = 'send' + (anyBad ? ' bad' : '');
             send.textContent = (send.disabled ? 'Сфотографуйте накладну' : 'Відправити · ' + list.length + ' поз.') + (S.test ? ' · ТЕСТ' : '');
-            $('gateFlags').innerHTML = flags.slice(0, 8).map((t, i) => '<span class="flag" style="animation-delay:' + (i * 0.05) + 's">' + esc(t) + '</span>').join('');
         }
 
         // ==========================================================
         //  ПОДІЇ
         // ==========================================================
+        function maxPhotos(kind) { return kind === 'docs' || kind === 'other-docs' || kind === 'common-other-docs' ? MAX_DOC_PAGES : (kind === 'common-docs' || kind === 'fulfill-docs' ? MAX_COMMON_DOCS : MAX_SHOTS); }
         function photoListOf(p, kind) {
             if (kind === 'transport') return S.transport.photos;
             if (kind === 'fulfill-docs') return F ? F.docs : [];
             if (kind === 'common-docs') return S.commonDocs;
+            if (kind === 'common-other-docs') return S.commonOtherDocs;
             if (kind === 'marking') return p.marking;
             if (kind === 'docs') return p.docs;
+            if (kind === 'other-docs') return p.otherDocs;
             return p.cp[kind.slice(3)];
         }
         function photoLabel(p, kind, n) {
             const pos = p ? 'П' + (S.positions.indexOf(p) + 1) + ' ' + String(p.product || (p.line && p.line['назва']) || '').slice(0, 40) + ' · ' : '';
             if (kind === 'fulfill-docs') return 'Документ до умови · ' + String(F && F.item ? F.item.product : '').slice(0, 40) + ', стор. ' + n;
-            const name = { transport: 'Транспорт', marking: 'Маркування', docs: 'Документ якості', 'common-docs': 'Документ якості (один на всі позиції)', 'cp-package': 'Пакування', 'cp-organoleptic': 'Органолептика' }[kind];
-            return pos + name + (kind === 'marking' || kind === 'docs' || kind === 'common-docs' ? ', стор. ' + n : '');
+            const name = { transport: 'Транспорт', marking: 'Маркування', docs: 'Документ якості', 'common-docs': 'Документ якості (один на всі позиції)', 'cp-package': 'Пакування', 'cp-organoleptic': 'Органолептика',
+                           'other-docs': 'Інший супровідний документ', 'common-other-docs': 'Інший супровідний документ (для всіх позицій)' }[kind];
+            return pos + name + (kind === 'transport' || kind.indexOf('cp-') === 0 ? '' : ', стор. ' + n);
         }
         document.addEventListener('change', e => {
             const t = e.target;
             if (!t.matches || !t.matches('input[data-photo-input]')) return;
-            const kind = t.dataset.photoInput, p = t.dataset.key ? posByKey(t.dataset.key) : null, file = t.files && t.files[0], fromFile = t.dataset.file === '1';
+            const kind = t.dataset.photoInput, p = t.dataset.key ? posByKey(t.dataset.key) : null, fromFile = t.dataset.file === '1';
+            const files = Array.prototype.slice.call(t.files || []);       // з файлу документа — можна кілька одразу
             t.value = '';
-            if (!file || !QC.auth.require()) return;
-            const list = photoListOf(p, kind), max = kind === 'common-docs' || kind === 'fulfill-docs' ? MAX_COMMON_DOCS : MAX_SHOTS;
+            if (!files.length || !QC.auth.require()) return;
+            const list = photoListOf(p, kind), max = maxPhotos(kind);
             if (list.length >= max) { showToast('Максимум ' + max + ' фото', true); return; }
-            const label = photoLabel(p, kind, list.length + 1);
-            (DOC_FILE_KINDS.indexOf(kind) !== -1 ? docFromFile(file, label, fromFile)
-                : QC.snapshot(file, { kind: kind === 'marking' ? 'document' : 'photo', label: label })).then(photo => {
-                photo.id = uid(); photo.thumb = photo.pdf ? PDF_THUMB : photo.data;
-                list.push(photo);
+            if (list.length + files.length > max) showToast('Додано лише ' + (max - list.length) + ' з ' + files.length + ': максимум ' + max, true);
+            files.slice(0, max - list.length).reduce((chain, file) => chain.then(() => {
+                if (list.length >= max) return;
+                const label = photoLabel(p, kind, list.length + 1);
+                return (DOC_FILE_KINDS.indexOf(kind) !== -1 ? docFromFile(file, label, fromFile)
+                    : QC.snapshot(file, { kind: kind === 'marking' ? 'document' : 'photo', label: label })).then(photo => {
+                    photo.id = uid(); photo.thumb = photo.pdf ? PDF_THUMB : photo.data;
+                    list.push(photo);
+                }).catch(err => showToast((err && err.message) || 'Не вдалося обробити фото', true));
+            }), Promise.resolve()).then(() => {
                 if (kind === 'fulfill-docs') { renderFulfill(); runFulfillCheck(); return; }
                 if (kind === 'common-docs') { renderCommon(); active().forEach(scheduleCheck); }
-                else if (p) { fillCard(p); scheduleCheck(p); } else fillHeader();
+                else if (kind === 'common-other-docs') renderCommon();
+                else if (p) { fillCard(p); if (kind !== 'other-docs') scheduleCheck(p); } else fillHeader();
                 renderGate(); saveState();
-            }).catch(err => showToast((err && err.message) || 'Не вдалося обробити фото', true));
+            });
         });
         document.addEventListener('click', e => {
             const rm = e.target.closest && e.target.closest('[data-photo-remove]');
@@ -2499,7 +2675,8 @@ label.shot.add{cursor:pointer}
                 photoListOf(p, rm.dataset.photoRemove).splice(Number(rm.dataset.i), 1);
                 if (rm.dataset.photoRemove === 'fulfill-docs') { renderFulfill(); runFulfillCheck(); return; }
                 if (rm.dataset.photoRemove === 'common-docs') { syncCommonDocs(); renderCommon(); S.positions.forEach(fillCard); active().forEach(scheduleCheck); }
-                else if (p) { fillCard(p); scheduleCheck(p); } else fillHeader();
+                else if (rm.dataset.photoRemove === 'common-other-docs') renderCommon();
+                else if (p) { fillCard(p); if (rm.dataset.photoRemove !== 'other-docs') scheduleCheck(p); } else fillHeader();
                 renderGate(); saveState();
                 return;
             }
@@ -2661,22 +2838,23 @@ label.shot.add{cursor:pointer}
                 time: fmtDateTime(new Date(S.header.datetime)),
                 supplier: S.header.supplier.trim(), docNum: S.header.docNum.trim(),
                 invoiceId: S.invoice.state === 'ready' ? S.invoice.id : '',
-                invoicePhotoLink: S.invoice.state === 'ready' ? S.invoice.photoLink : '',
-                invoicePhoto: S.invoice.state !== 'ready' && invoicePhoto ? { name: invoicePhoto.name, type: invoicePhoto.type, data: invoicePhoto.data } : null,
+                invoicePhotoLink: S.invoice.state === 'ready' ? S.invoice.photoLink : (invoicePhoto && invoicePhoto.link ? invoicePhoto.link : ''),
+                invoicePhoto: S.invoice.state !== 'ready' && invoicePhoto && !invoicePhoto.link ? { name: invoicePhoto.name, type: invoicePhoto.type, data: invoicePhoto.data } : null,
                 transport: { check: S.transport.check, photos: refs(S.transport.photos) },
                 headerEdits: he,
                 excludedLines: S.positions.filter(p => p.excluded && p.lineIndex).map(p => ({ lineIndex: p.lineIndex, name: p.line && p.line['назва'], reason: p.excludeReason })),
                 comment: S.comment.trim(),
-                files: photos.files,
+                files: photos.files.map(f => f.link ? { link: f.link } : f),           // з незавершеного приймання — уже на Drive
                 docsMode: S.docsMode,
                 commonDocs: cm && !commonDocsAbsent() ? refs(S.commonDocs) : [],      // один документ на всі позиції — раз
+                commonOtherDocs: refs(S.commonOtherDocs || []),
                 positions: list.map(p => ({
                     lineIndex: p.lineIndex, product: p.product.trim(), category: p.category, batch: p.batch.trim(), quantity: p.quantity.trim(),
                     batchAuto: p.category === 'raw' && !p.touched.batch,      // номер підставила сторінка — остаточний дасть сервер
                     prodDate: p.prodDate, expDate: p.expDate, mBatch: p.mBatch,
                     checkPackage: p.checks.package, checkMarking: p.checks.marking, checkDocs: p.checks.docs, checkOrganoleptic: p.checks.organoleptic,
                     comment: p.comment.trim(), docsAbsent: docsAbsent(p),
-                    marking: refs(p.marking), docs: docsAbsent(p) || cm ? [] : refs(p.docs), docsCommon: cm,
+                    marking: refs(p.marking), docs: docsAbsent(p) || cm ? [] : refs(p.docs), docsCommon: cm, otherDocs: refs(p.otherDocs || []),
                     cpPhotos: { package: refs(p.cp.package), organoleptic: refs(p.cp.organoleptic) },
                     extraction: p.check.state === 'done' && p.check.sig === checkSig(p) ? p.check.extraction : null,
                     edits: positionEdits(p),
@@ -2711,6 +2889,8 @@ label.shot.add{cursor:pointer}
                     (shelfOf(src).text ? '<div' + mark(shelfOf(src).text) + '>Термін: ' + esc(shelfOf(src).text) + '</div>' : '') +
                     '<div' + mark({ accepted: '✅', conditional: '⚠️', returned: '❌' }[p.decision] || '') + '><b>Рішення: ' + esc({ accepted: '✅ Прийнято', conditional: '⚠️ Прийнято умовно', returned: '❌ Повернення' }[p.decision] || '—') + '</b>' +
                     (p.decision === 'conditional' ? ' — ' + esc(p.condition) + (p.conditionDue ? ' (до ' + esc(editValue('expDate', p.conditionDue)) + ')' : '') : '') + '</div>' +
+                    (S.docsMode !== 'common' && src.docs.length ? '<div>📄 Документ якості: ' + src.docs.length + ' стор.</div>' : '') +
+                    (p.otherDocs && p.otherDocs.length ? '<div>📎 Інші супровідні документи: ' + p.otherDocs.length + '</div>' : '') +
                     (p.edits.length ? '<div class="edit">✏️ ' + esc(p.edits.map(e => e.field + ': «' + e.ai + '» → «' + e.now + '»').join('; ')) + '</div>' : '') + '</div>';
             });
             if (S.docsMode === 'common') h += '<div' + mark(S.common.docs) + '>📄 Документ якості — один на всі позиції: ' + esc(S.common.docs) + (S.commonDocs.length ? ' (' + S.commonDocs.length + ' стор.)' : '') + '</div>';
@@ -2748,7 +2928,7 @@ label.shot.add{cursor:pointer}
                         const e = loadInvoices().find(x => x.id === sent.invoiceId);
                         if (e) rememberInvoice({ id: e.id, accepted: Array.from(new Set((e.accepted || []).concat(sent.positions.map(p => p.lineIndex).filter(Boolean)))) });
                     }
-                    closeModal('sendModal'); performReset(true); loadPending();
+                    closeModal('sendModal'); performReset(true); loadPending(); loadDrafts();
                 }
             });
         }
@@ -2777,7 +2957,7 @@ label.shot.add{cursor:pointer}
             const btn = $('pendBtn');
             if (!btn) return;
             const n = pending.length, over = pending.filter(x => x.overdue).length;
-            btn.classList.toggle('hidden', !n);
+            btn.classList.toggle('zero', !n);                 // видно завжди — і з нулем
             btn.classList.toggle('over', !!over);
             $('pendBadge').textContent = String(n);
             btn.title = n ? 'Очікують документа: ' + n + (over ? ', прострочено ' + over : '') : 'Очікують документа';
@@ -2903,14 +3083,14 @@ label.shot.add{cursor:pointer}
         };
 
         function resetForm() { openModal('confirmationModal'); }
+        // silent — після відправки (сервер сам прибрав незавершене); інакше — «Скинути»: прибираємо й на сервері
         function performReset(silent) {
-            Object.keys(checkTimers).forEach(k => clearTimeout(checkTimers[k]));
-            forgetDraft(S.acceptanceId);          // відправлене чи скинуте приймання зі списку незавершених зникає
-            S = newState(); invoicePhoto = null; invoicePromise = null; pendingData = null; commonUpload = null;
-            photos.clear();
+            const id = S.acceptanceId, onServer = !!S.serverRev;
+            forgetDraft(id);
+            if (!silent && onServer && canSync()) QC.request('deleteDraft', { id: id }, 60000).catch(() => {});
             closeModal('confirmationModal');
-            renderAll(); renderDrafts();
-            if (!silent) showToast('Форму скинуто');
+            resetToNew();
+            if (!silent) showToast('Приймання скинуто' + (onServer ? ' — і зі списку незавершених для всіх' : ''));
         }
 
         document.getElementById('themeToggle').addEventListener('click', () => {
@@ -2982,6 +3162,7 @@ label.shot.add{cursor:pointer}
         renderAll();
         telQueueUpdate();
         $('newAcceptanceBtn').onclick = startNewAcceptance;
+        $('draftsBtn').onclick = () => { renderDrafts(); openModal('draftsModal'); loadDrafts(); };
         restoreDrafts();
 
 </script>
