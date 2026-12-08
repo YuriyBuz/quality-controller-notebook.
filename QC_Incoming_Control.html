@@ -497,6 +497,9 @@ a.saved{display:flex;flex-direction:column;align-items:center;justify-content:ce
 .chip.zero b{background:transparent;color:var(--mute)}
 .chip.over{border-color:var(--flare)}
 .chip.over b{background:color-mix(in srgb, var(--flare) 22%, transparent);color:var(--flare)}
+.chip-link{text-decoration:none;color:var(--ion);border-color:color-mix(in srgb, var(--ion) 55%, var(--line2))}
+.chip-link b{background:transparent;color:var(--ion);min-width:0;padding:3px 2px;font-size:14px}
+.chip-link:hover{border-color:var(--ion)}
 /* планшет горизонтально / ПК: у рядку шапки вміщується лише «📋 N» і «✋ N», підпис — у підказці */
 @media (min-width:721px) and (max-width:1439px){
   .hud-chips{flex:none}
@@ -510,16 +513,18 @@ a.saved{display:flex;flex-direction:column;align-items:center;justify-content:ce
 }
 @media (max-width:720px){
   .hud{grid-template-areas:"back brand act" "chips chips chips" "tel tel tel"}
-  .hud-chips{grid-area:chips;display:grid;grid-template-columns:1fr 1fr;gap:8px}
-  .chip{justify-content:flex-start;padding:7px 8px;gap:6px;font-size:12px;min-width:0;white-space:normal;line-height:1.15}
-  .chip .lb{flex:1;min-width:0;text-align:left}
-  .chip b{order:-1;min-width:24px}
-  .hud-chips{align-items:stretch}
+  /* три плитки в ряд: значок і число зверху, підпис під ними — вміщується від 320 px */
+  .hud-chips{grid-area:chips;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;align-items:stretch}
+  .chip{display:grid;grid-template-columns:auto auto;grid-template-areas:"ic b" "lb lb";justify-content:center;align-content:center;column-gap:5px;row-gap:3px;
+        padding:6px 4px;font-size:10.5px;min-width:0;white-space:normal;line-height:1.1;text-align:center;overflow:hidden}
+  .chip .ic{grid-area:ic;font-size:15px;line-height:1}
+  .chip b{grid-area:b;min-width:20px;padding:2px 5px;font-size:12px;align-self:center}
+  .chip .lb{grid-area:lb;flex:none;text-align:center}
 }
 @media (max-width:340px){
-  .chip{font-size:11px;padding:6px;gap:4px}
+  .chip{font-size:10px;padding:5px 3px;column-gap:4px}
   .chip .ic{font-size:14px}
-  .chip b{min-width:20px;padding:3px 4px;font-size:12px}
+  .chip b{min-width:18px;padding:2px 4px;font-size:11px}
 }
 #draftsModal #newAcceptanceBtn{margin:10px 0 4px}
 .draft.cur .draft-open{border-color:var(--ion)}
@@ -618,6 +623,7 @@ html[data-theme="light"]{
   <div class="hud-chips">
     <button class="chip" id="draftsBtn" type="button" title="Незавершені приймання"><span class="ic" aria-hidden="true">📋</span><span class="lb">Незавершені</span><b id="draftsBadge">0</b></button>
     <button class="chip" id="pendBtn" type="button" title="Очікують документа"><span class="ic" aria-hidden="true">✋</span><span class="lb">Чекають документ</span><b id="pendBadge">0</b></button>
+    <a class="chip chip-link" id="boardLink" href="QC_Receiving_Board.html" title="Стан усіх приймань — те, що бачить склад"><span class="ic" aria-hidden="true">📦</span><span class="lb">Приймання</span><b class="arr" aria-hidden="true">↗</b></a>
   </div>
 
   <div class="hud-tel">
@@ -2628,6 +2634,8 @@ html[data-theme="light"]{
         }
         function whTime(at) { const m = String(at || '').match(/(\d{2})\.(\d{2})\.\d{4} (\d{2}:\d{2})/); return m ? m[3] + ' (' + m[1] + '.' + m[2] + ')' : String(at || ''); }
         function renderWarehouse() {
+            const bl = $('boardLink');
+            if (bl) bl.href = 'QC_Receiving_Board.html' + (hasContent(S) && S.serverRev && !S.test ? '#' + encodeURIComponent(S.acceptanceId) : '');
             const btn = $('whBtn'), hint = $('whHint');
             if (!btn) return;
             const r = whReady();
