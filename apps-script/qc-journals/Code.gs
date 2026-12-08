@@ -9,7 +9,7 @@
 //  і import_data.html читають їх за номером. Нові колонки (recordId,
 //  emp_id) дописуються В КІНЕЦЬ і створюються самі при першому запису.
 // =========================================================================
-const FILE_VERSION_CODE = '3.5.0';   // версія цього файлу; /exec і selfTest() звіряють усі файли з CODE_VERSION
+const FILE_VERSION_CODE = '3.6.0';   // версія цього файлу; /exec і selfTest() звіряють усі файли з CODE_VERSION
 const ZONE_MAX_PHOTOS = 3;        // чек-лист: фото на одну зону санстану
 
 // -------------------------------------------------------------------------
@@ -114,6 +114,15 @@ function doPost(e) {
       const session = requirePermission_(data, 'writeJournal');
       return json(handleDeleteDraft_(data, session));
     }
+    // Склад (3.6.0): лист «📦 Партії на склад» і сторінка «Приймання» зі станом кожного приймання
+    if (data.action === 'notifyWarehouse') {
+      const session = requirePermission_(data, 'writeJournal');
+      return json(handleNotifyWarehouse_(data, session));
+    }
+    if (data.action === 'listReceiving') {
+      requirePermission_(data, 'viewReceiving');
+      return json(handleListReceiving_(data));
+    }
 
     return json(writeJournal_(data));
 
@@ -180,10 +189,12 @@ function journals_() {
       //   «Рішення» — ✅ Прийнято / ⚠️ Прийнято умовно / ❌ Повернення (3.4.0)
       //   «Умова», «Термін умови», «Умову закрито» — що чекаємо після умовного приймання і коли/ким закрито
       //   «Залишок терміну» — частка терміну придатності, що лишилась на день приймання
+      //   «Склад повідомлено» — коли і хто натиснув «📦 Партії на склад» (3.6.0)
       // A–T не чіпаються. Запис робить writeIncoming_ (Incoming.gs): рядок на позицію.
       extra: ['Фото накладної', 'Фото документа якості', 'Фото маркування', 'Фото контрольних точок', 'ID накладної',
               'Перевірка з накладною', 'Звірка документів ШІ', 'Партія виробника (ШІ)', 'Дата виробництва (ШІ)', 'Придатний до (ШІ)',
-              'ID приймання', 'Правки контролера', 'Лист', 'Рішення', 'Умова', 'Термін умови', 'Умову закрито', 'Залишок терміну', 'Інші документи']
+              'ID приймання', 'Правки контролера', 'Лист', 'Рішення', 'Умова', 'Термін умови', 'Умову закрито', 'Залишок терміну', 'Інші документи',
+              'Склад повідомлено']        // 3.6.0: коли і хто надіслав складу лист «📦 Партії на склад»
     },
 
     checklist: {
@@ -506,6 +517,13 @@ function ensureColumn_(sheet, name) {
 function selfTest() {
   Logger.log('Версія: %s', CODE_VERSION);
   Logger.log(filesLine_());
+  if (SECTIONS.indexOf('incoming') !== -1) {
+    try {
+      const wh = warehouseRecipients_();
+      Logger.log('Склад (3.6.0): адрес у аркуші «%s»: %s%s · сторінка «Приймання»: %s', WAREHOUSE_EMAIL_SHEET, wh.length,
+        wh.length ? '' : ' — впишіть адреси, інакше «📦 Партії на склад» не надішле лист', boardUrl_());
+    } catch (e) { Logger.log('Склад: ✗ %s', e.message); }
+  }
   if (!photoStore_()) {
     Logger.log('Сховище фото: не налаштовано — фото в теках цього акаунта (PHOTO_STORE_URL / PHOTO_STORE_SECRET)');
   } else {

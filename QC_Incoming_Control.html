@@ -586,6 +586,12 @@ html[data-theme="light"]{
 .act-ret:disabled{opacity:.5}
 .ai-box .need{margin-top:6px;color:#f87171}
 .ret-done{margin:10px 0;padding:10px 12px;border-radius:12px;background:rgba(239,68,68,.12);color:#fca5a5;font-weight:600}
+.wh-box{margin-top:10px}
+.btn-wh{width:100%;border:1.5px solid var(--gold);background:color-mix(in srgb, var(--gold) 16%, var(--deck));color:var(--gold);border-radius:10px;padding:13px;font-size:calc(11.5px * var(--ui-scale));font-weight:800;letter-spacing:.08em;text-transform:uppercase;box-shadow:var(--lift);background-image:var(--btn-grad)}
+.btn-wh:disabled{opacity:.45;cursor:not-allowed;box-shadow:none;background-image:none}
+.btn-wh.sent{border-color:var(--jade);color:var(--jade);background-color:color-mix(in srgb, var(--jade) 12%, var(--deck))}
+.btn-wh:not(:disabled):active{box-shadow:var(--press);transform:translateY(1px)}
+.field.locked{border-color:color-mix(in srgb, var(--jade) 60%, var(--line));background:color-mix(in srgb, var(--jade) 10%, var(--deck));color:var(--jade);font-weight:700}
 </style>
 </head>
 <body>
@@ -695,6 +701,10 @@ html[data-theme="light"]{
 
   <section class="panel"><div class="pad">
     <button type="button" class="btn-add" id="addPosBtn">+ Додати позицію вручну</button>
+    <div class="wh-box">
+      <button type="button" class="btn-wh" id="whBtn" disabled>📦 Партії на склад</button>
+      <div class="hint" id="whHint"></div>
+    </div>
   </div></section>
 
   <section class="panel"><div class="pad">
@@ -1491,7 +1501,7 @@ html[data-theme="light"]{
 
         // Сервер, з яким сторінка працює повністю (рішення по позиціях, умовне приймання, тестовий режим).
         // Старіший сервер запис прийме, але нових полів не збереже — тоді попередження вгорі сторінки.
-        const MIN_SERVER = '3.5.0';          // 3.5.0 — спільні незавершені приймання, інші супровідні документи
+        const MIN_SERVER = '3.6.0';          // 3.6.0 — резерв номерів партій для складу, лист «📦 Партії на склад»
         function verLt(a, b) {
             const x = String(a).split('.').map(n => parseInt(n, 10) || 0), y = String(b).split('.').map(n => parseInt(n, 10) || 0);
             for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) < (y[i] || 0);
@@ -1509,7 +1519,7 @@ html[data-theme="light"]{
             const el = $('serverWarn'), v = serverOutdated();
             if (!el) return;
             el.classList.toggle('hidden', !v);
-            el.textContent = v ? '⚠️ Сервер v' + v + ' старіший за ' + MIN_SERVER + ': незавершені приймання не будуть спільними, інші супровідні документи не збережуться, номер партії й умови можуть працювати неправильно. Повідомте адміністратора.' : '';
+            el.textContent = v ? '⚠️ Сервер v' + v + ' старіший за ' + MIN_SERVER + ': номери партій не резервуються, «📦 Партії на склад» не працює, незавершені приймання й інші документи можуть зберігатися неправильно. Повідомте адміністратора.' : '';
         }
 
         function esc(v) { return String(v === null || v === undefined ? '' : v).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch])); }
@@ -1544,14 +1554,15 @@ html[data-theme="light"]{
                 docsMode: 'each', commonDocs: [], common: { package: '', docs: '' }, commonAi: { docs: null }, commonTouched: {},
                 commonOtherDocs: [],    // інші супровідні документи — для всіх позицій (3.5.0)
                 test: false,            // тестове приймання — окремий аркуш, не журнал
-                serverRev: 0, dirty: false, createdBy: '', createdMs: 0, updatedBy: ''   // незавершене приймання на сервері (3.5.0)
+                serverRev: 0, dirty: false, createdBy: '', createdMs: 0, updatedBy: '',  // незавершене приймання на сервері (3.5.0)
+                warehouseAt: '', warehouseBy: ''                                           // «📦 Партії на склад» — коли і хто надіслав (3.6.0)
             };
         }
         function newPosition(lineIndex, line) {
             const q = line ? fmtQty(line['кількість'], line['од']) : '';
             return {
                 key: uid(), lineIndex: lineIndex || 0, line: line || null, excluded: false, excludeReason: '',
-                category: '', product: '', batch: '', quantity: q, prodDate: '', expDate: '', mBatch: '', expNote: '',
+                category: '', product: '', batch: '', batchReserved: false, quantity: q, prodDate: '', expDate: '', mBatch: '', expNote: '',
                 checks: { package: '', marking: '', docs: '', organoleptic: '' }, comment: '',
                 marking: [], docs: [], otherDocs: [], cp: { package: [], organoleptic: [] },
                 ai: line ? { quantity: q || null } : {}, touched: {}, matchConfidence: '', check: emptyCheck(),
@@ -1690,6 +1701,7 @@ html[data-theme="light"]{
                 if (r.gone) return onGone();
                 S.serverRev = r.rev; S.createdBy = r.createdBy || S.createdBy; S.createdMs = r.createdMs || S.createdMs; S.updatedBy = r.updatedBy;
                 applyLinks(photoListsOf(S).concat([photos.files, invoicePhoto ? [invoicePhoto] : []]), r.links || {});
+                applyReserved(r);
                 if (changeSeq === seq) S.dirty = false;
                 serverDrafts = serverDrafts.filter(d => d.id !== S.acceptanceId).concat([Object.assign(currentSummary(), { rev: r.rev, updatedMs: r.updatedMs, updatedBy: r.updatedBy })]);
                 return saveNowSilently();
@@ -1698,6 +1710,20 @@ html[data-theme="light"]{
             return syncing;
         }
         function saveNowSilently() { const d = S.dirty; return saveNow().then(() => { S.dirty = d; }); }
+        // Сервер 3.6.0 бронює номери партій сировини під час збереження: що прийшло — остаточне, поле блокується.
+        // Позиція, яка перестала бути сировиною чи виключена, резерв втрачає (сервер його скасував).
+        function applyReserved(r) {
+            if (r.warehouseAt !== undefined) { S.warehouseAt = r.warehouseAt || ''; S.warehouseBy = r.warehouseBy || ''; }
+            if (!r.batches || typeof r.batches !== 'object') { renderWarehouse(); return; }
+            let changed = false;
+            S.positions.forEach(p => {
+                const b = r.batches[p.key];
+                if (b) { if (p.batch !== b || !p.batchReserved) { p.batch = b; p.batchReserved = true; p.touched.batch = false; changed = true; } }
+                else if (p.batchReserved) { p.batchReserved = false; changed = true; }
+            });
+            if (changed) S.positions.forEach(fillCard);
+            renderWarehouse();
+        }
         function onConflict(r) {
             const when = r.updatedMs ? new Date(r.updatedMs).toLocaleTimeString('uk-UA', { hour: '2-digit', minute: '2-digit' }) : '';
             if (confirm('Це приймання щойно змінив(ла) ' + (r.updatedBy || 'інший контролер') + (when ? ' о ' + when : '') + '.\n\nOK — відкрити їхню версію (ваші останні зміни буде втрачено).\nСкасувати — залишити вашу і записати поверх.')) {
@@ -1764,7 +1790,8 @@ html[data-theme="light"]{
             const st = r.state || {};
             const files = st.files || [], inv = st.invoiceDraftPhoto || null;
             delete st.files; delete st.invoiceDraftPhoto;
-            Object.assign(st, { serverRev: r.rev, dirty: false, createdBy: r.createdBy, createdMs: r.createdMs, updatedBy: r.updatedBy });
+            Object.assign(st, { serverRev: r.rev, dirty: false, createdBy: r.createdBy, createdMs: r.createdMs, updatedBy: r.updatedBy,
+                                warehouseAt: r.warehouseAt || st.warehouseAt || '', warehouseBy: r.warehouseBy || st.warehouseBy || '' });
             return { id: r.id, v: 3, ts: r.updatedMs || Date.now(), started: r.createdMs || Date.now(), state: st, files: files, invoicePhoto: inv };
         }
         function openServerDraft(id, quiet) {
@@ -2040,17 +2067,20 @@ html[data-theme="light"]{
         // Ручний номер сировини далеко від запропонованого — схоже на партію виробника чи одруківку
         function batchFar(p) {
             const sug = S.suggest.rawBatchNext ? Number(S.suggest.rawBatchNext) : 0;
-            return p.category === 'raw' && !!p.touched.batch && /^\d{3,7}$/.test(String(p.batch).trim()) && sug > 0 && Math.abs(Number(p.batch) - sug) > 50 ? sug : 0;
+            return p.category === 'raw' && !p.batchReserved && !!p.touched.batch && /^\d{3,7}$/.test(String(p.batch).trim()) && sug > 0 && Math.abs(Number(p.batch) - sug) > 50 ? sug : 0;
         }
         function fillBatchHint(p, el) {
             const bh = el.querySelector('[data-hint="batch"]');
             const far = batchFar(p);
             bh.classList.toggle('warn', !!far);
-            bh.textContent = far ? '⚠️ Далеко від поточної нумерації (наступний — ' + far + '). Це точно наш номер, а не партія виробника?' : p.touched.batch ? (p.category === 'raw' ? 'зайнятий номер сервер замінить наступним вільним' : '') : (p.category === 'raw' ? (p.batch ? 'попередній номер — остаточний дасть сервер під час запису' : 'номер дасть сервер під час запису') : (p.category === 'packaging' ? 'дата приймання' : (p.category === 'label' ? (p.batch ? 'з маркування (ШІ)' : 'з маркування — після фото') : '')));
+            bh.textContent = p.batchReserved && p.category === 'raw' ? '🔒 зарезервовано на сервері — цей номер остаточний' + (S.warehouseAt ? ' і вже надісланий складу' : '')
+                : far ? '⚠️ Далеко від поточної нумерації (наступний — ' + far + '). Це точно наш номер, а не партія виробника?' : p.touched.batch ? (p.category === 'raw' ? 'зайнятий номер сервер замінить наступним вільним' : '') : (p.category === 'raw' ? (p.batch ? 'попередній номер — остаточний дасть сервер під час запису' : 'номер дасть сервер під час запису') : (p.category === 'packaging' ? 'дата приймання' : (p.category === 'label' ? (p.batch ? 'з маркування (ШІ)' : 'з маркування — після фото') : '')));
         }
         function assignBatches() {
             let n = S.suggest.rawBatchNext ? Number(S.suggest.rawBatchNext) : null;
             active().forEach(p => {
+                if (p.batchReserved && p.category !== 'raw') p.batchReserved = false;      // стала тарою/етикеткою — резерв сервер скасує
+                if (p.batchReserved) return;                                                // номер із сервера — остаточний
                 if (p.touched.batch) {
                     // ручний номер зсуває нумерацію, лише якщо він поруч (одруківка 63390 — ні)
                     if (p.category === 'raw' && /^\d+$/.test(p.batch) && n !== null && Number(p.batch) >= n && Number(p.batch) - n < RAW_BATCH_FAR) n = Number(p.batch) + 1;
@@ -2436,6 +2466,8 @@ html[data-theme="light"]{
             const set = (f, v) => { const i = el.querySelector('[data-f="' + f + '"]'); if (i && document.activeElement !== i && i.value !== (v || '')) i.value = v || ''; };
             syncDecision(p);                    // спершу пропозиція рішення — тоді поля умови вже заповнені
             ['product', 'quantity', 'batch', 'prodDate', 'expDate', 'comment', 'condition', 'conditionDue'].forEach(f => set(f, p[f]));
+            const bi = el.querySelector('[data-f="batch"]');
+            if (bi) { bi.readOnly = !!(p.batchReserved && p.category === 'raw'); bi.classList.toggle('locked', bi.readOnly); bi.title = bi.readOnly ? 'Номер зарезервовано на сервері' : ''; }
             fillShelf(p, el);
             el.querySelectorAll('.cp-opts[data-dec] button').forEach(b => b.classList.toggle('on', b.dataset.val === p.decision));
             el.querySelector('[data-cond]').classList.toggle('hidden', p.decision !== 'conditional');
@@ -2581,7 +2613,47 @@ html[data-theme="light"]{
             return m;
         }
         // «Шлюз приймання» прибрано (3.5.0): лишилась кнопка «Відправити», червона, якщо є ❌
+        // «📦 Партії на склад» (3.6.0): складу йде лист — хто приймає, коли, що, з якими номерами партій — і посилання
+        // на сторінку «Приймання», де він далі бачить стан (триває / прийнято / умовно / повернення). Лист складає сервер
+        // зі збереженого незавершеного приймання, тож перед відправкою стан дошлемо.
+        let whBusy = false;
+        function whReady() {
+            const list = active();
+            if (S.test) return { ok: false, why: 'тестове приймання складу не надсилається' };
+            if (!list.length) return { ok: false, why: 'з\'явиться, коли будуть позиції' };
+            if (list.some(p => !String(p.product).trim() || !p.category)) return { ok: false, why: 'у кожної позиції мають бути товар і категорія' };
+            if (list.some(p => p.category === 'raw' && !p.batchReserved)) return { ok: false, why: serverOlderThan('3.6.0') ? 'сервер старіший за 3.6.0 — номери не резервуються' : (canSync() ? 'номери партій резервуються на сервері — кілька секунд' : 'немає зв\'язку — номери зарезервує сервер, коли з\'явиться') };
+            if (!canSync()) return { ok: false, why: 'немає зв\'язку із сервером' };
+            return { ok: true };
+        }
+        function whTime(at) { const m = String(at || '').match(/(\d{2})\.(\d{2})\.\d{4} (\d{2}:\d{2})/); return m ? m[3] + ' (' + m[1] + '.' + m[2] + ')' : String(at || ''); }
+        function renderWarehouse() {
+            const btn = $('whBtn'), hint = $('whHint');
+            if (!btn) return;
+            const r = whReady();
+            btn.disabled = whBusy || !r.ok;
+            btn.classList.toggle('sent', !!S.warehouseAt);
+            btn.textContent = whBusy ? '📦 Надсилаємо складу…' : (S.warehouseAt ? '📦 Надіслати складу ще раз' : '📦 Партії на склад');
+            hint.textContent = S.warehouseAt ? '✅ Складу надіслано ' + whTime(S.warehouseAt) + (S.warehouseBy ? ' · ' + S.warehouseBy : '') + '. Стан приймання склад бачить на сторінці «Приймання».'
+                : (r.ok ? 'Лист складу: хто приймає, дата й час, позиції з номерами партій і посилання на сторінку «Приймання». Рішення QC склад побачить там після відправки.' : r.why);
+        }
+        function notifyWarehouse() {
+            const r = whReady();
+            if (!r.ok) { showToast(r.why, true); return; }
+            if (S.warehouseAt && !confirm('Складу вже надіслано ' + whTime(S.warehouseAt) + '. Надіслати ще раз?')) return;
+            whBusy = true; renderWarehouse();
+            const mine = S;
+            flushCurrent().then(() => QC.request('notifyWarehouse', { id: S.acceptanceId }, 60000)).then(res => {
+                noteVersion(res);
+                if (S !== mine) return;
+                S.warehouseAt = res.sentAt || S.warehouseAt; S.warehouseBy = res.sentBy || '';
+                saveNowSilently();
+                showToast('Складу надіслано (' + res.recipients + ' ' + plural(res.recipients, 'адреса', 'адреси', 'адрес') + '): номери партій і посилання на стан приймання');
+            }).catch(err => showToast('Не вдалося надіслати складу: ' + ((err && err.message) || 'збій'), true))
+              .then(() => { whBusy = false; renderWarehouse(); });
+        }
         function renderGate() {
+            renderWarehouse();
             const list = active(), send = $('mainSend');
             const anyBad = S.transport.check.indexOf('❌') === 0 || list.some(p => POS_CPS.some(c => String(p.checks[c]).indexOf('❌') === 0) ||
                 (p.check.state === 'done' && p.check.status === 'mismatch') || p.decision === 'returned');
@@ -2741,6 +2813,7 @@ html[data-theme="light"]{
             $('testMode').checked = !!S.test;
         }
         $('testMode').addEventListener('change', e => { S.test = e.target.checked; applyTestMode(); renderGate(); saveState(); pending = []; renderPending(); loadPending(); });
+        $('whBtn').addEventListener('click', notifyWarehouse);
         $('addPosBtn').addEventListener('click', () => {
             const p = newPosition(0, null);
             S.positions.push(p); applyBulkPackage(); syncCommonDocs(); assignBatches(); renderPositions(); renderGate(); saveState();
@@ -2818,8 +2891,8 @@ html[data-theme="light"]{
                 commonDocs: cm && !commonDocsAbsent() ? refs(S.commonDocs) : [],      // один документ на всі позиції — раз
                 commonOtherDocs: refs(S.commonOtherDocs || []),
                 positions: list.map(p => ({
-                    lineIndex: p.lineIndex, product: p.product.trim(), category: p.category, batch: p.batch.trim(), quantity: p.quantity.trim(),
-                    batchAuto: p.category === 'raw' && !p.touched.batch,      // номер підставила сторінка — остаточний дасть сервер
+                    key: p.key, lineIndex: p.lineIndex, product: p.product.trim(), category: p.category, batch: p.batch.trim(), quantity: p.quantity.trim(),
+                    batchAuto: p.category === 'raw' && !p.touched.batch && !p.batchReserved,      // номер підставила сторінка — остаточний дасть сервер; зарезервований — уже остаточний
                     prodDate: p.prodDate, expDate: p.expDate, mBatch: p.mBatch,
                     checkPackage: p.checks.package, checkMarking: p.checks.marking, checkDocs: p.checks.docs, checkOrganoleptic: p.checks.organoleptic,
                     comment: p.comment.trim(), docsAbsent: docsAbsent(p),

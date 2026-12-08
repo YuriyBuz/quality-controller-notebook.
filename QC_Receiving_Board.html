@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="uk" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Приймання · Цифровий блокнот QC</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="theme-color" content="#04060D">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Exo+2:wght@400;500;600;800&family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet">
+<style>
+/* ================= теми — як на сторінці вхідного контролю ================= */
+html[data-theme="dark"]{
+  --void:#04060D; --deck:#0C1626; --hull:#132038; --hull2:#1A2A47;
+  --line:rgba(150,195,255,.24); --line2:rgba(150,195,255,.42); --grid:rgba(120,180,255,.055);
+  --ion:#5FD4FF; --ion-soft:rgba(95,212,255,.16);
+  --gold:#FFBC4D; --flare:#FF6B85; --jade:#4EE8A6; --violet:#A78BFA;
+  --ink:#F2F7FF; --mute:#AFC4E0; --dim:#8AA2C0;
+  --glow:0 0 26px rgba(95,212,255,.30);
+  --shadow:0 20px 50px -34px rgba(0,0,0,.9);
+  --panel-lift:inset 0 1px 0 rgba(255,255,255,.05), 0 2px 6px rgba(0,0,0,.35), 0 16px 34px -16px rgba(0,0,0,.85);
+  --lift:inset 0 1px 0 rgba(255,255,255,.07), inset 0 -1px 0 rgba(0,0,0,.35), 0 2px 3px rgba(0,0,0,.35), 0 6px 14px -6px rgba(0,0,0,.6);
+  --scrim:rgba(4,6,13,.78);
+}
+html[data-theme="light"]{
+  --void:#EEF2F8; --deck:#FFFFFF; --hull:#FFFFFF; --hull2:#F2F6FB;
+  --line:#CBD8E8; --line2:#A7BCD4; --grid:rgba(12,60,120,.045);
+  --ion:#0A62C4; --ion-soft:rgba(10,98,196,.10);
+  --gold:#9A5B00; --flare:#C01741; --jade:#0B7047; --violet:#6D4AC9;
+  --ink:#0B1626; --mute:#42566E; --dim:#61758F;
+  --glow:0 0 0 1px rgba(10,98,196,.14);
+  --shadow:0 12px 32px -26px rgba(11,22,38,.5);
+  --panel-lift:0 1px 2px rgba(11,22,38,.07), 0 12px 28px -14px rgba(11,22,38,.28);
+  --lift:inset 0 1px 0 rgba(255,255,255,.95), 0 1px 2px rgba(11,22,38,.14), 0 4px 10px -4px rgba(11,22,38,.20);
+  --scrim:rgba(20,34,56,.55);
+}
+:root{--radius:14px;--ui-scale:1.15}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{
+  background:var(--void);color:var(--ink);font-family:'Exo 2',system-ui,sans-serif;font-size:calc(14px * var(--ui-scale));
+  background-image:radial-gradient(1200px 620px at 50% -12%, var(--ion-soft), transparent 62%),linear-gradient(transparent 95%, var(--grid) 95%),linear-gradient(90deg, transparent 95%, var(--grid) 95%);
+  background-size:auto, 34px 34px, 34px 34px;min-height:100vh;padding-bottom:40px;
+}
+.mono{font-family:'JetBrains Mono',ui-monospace,monospace;font-variant-numeric:tabular-nums}
+button{font-family:inherit;cursor:pointer}
+input{font-family:inherit}
+input:focus-visible,button:focus-visible{outline:2px solid var(--ion);outline-offset:2px}
+
+/* ================= шапка ================= */
+.hud{position:sticky;top:0;z-index:60;background:color-mix(in srgb, var(--deck) 92%, transparent);backdrop-filter:blur(14px);border-bottom:1px solid var(--line);
+  box-shadow:0 1px 0 var(--ion-soft), var(--shadow);padding:10px 14px;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.back{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line2);background:var(--hull);color:var(--ink);padding:8px 12px;border-radius:9px;text-decoration:none;font-size:calc(11px * var(--ui-scale));font-weight:600;letter-spacing:.1em;text-transform:uppercase}
+.back svg{width:16px;height:16px}
+.brand{display:flex;align-items:center;gap:10px;min-width:0}
+.mark{width:34px;height:34px;color:var(--ion);flex-shrink:0}
+.mark svg{width:34px;height:34px}
+.wordmark{font-weight:800;font-size:calc(15px * var(--ui-scale));letter-spacing:.22em;text-transform:uppercase;white-space:nowrap}
+.wordmark span{color:var(--ion)}
+.brand-sub{font-size:calc(8.5px * var(--ui-scale));letter-spacing:.24em;text-transform:uppercase;color:var(--ion)}
+.hud-tel{display:flex;gap:16px;flex:1;flex-wrap:wrap;font-size:calc(10.5px * var(--ui-scale));color:var(--mute);min-width:0}
+.tel b{display:block;color:var(--ink);font-size:calc(12px * var(--ui-scale));letter-spacing:.03em;margin-top:2px}
+.hud-act{display:flex;gap:6px;margin-left:auto}
+.btn{border:1px solid var(--line2);background:var(--hull);color:var(--ink);padding:8px 12px;border-radius:9px;font-size:calc(11px * var(--ui-scale));font-weight:600;letter-spacing:.08em;text-transform:uppercase;display:inline-flex;align-items:center;gap:7px;box-shadow:var(--lift)}
+.btn:hover{border-color:var(--ion)}
+.btn-ic{padding:8px 10px}
+@media (max-width:720px){
+  .hud{display:grid;grid-template-columns:auto minmax(0,1fr) auto;grid-template-areas:"back brand act" "tel tel tel";gap:9px 10px;padding:10px 12px}
+  .back{grid-area:back;padding:9px 10px;font-size:0;gap:0}
+  .brand{grid-area:brand}
+  .hud-act{grid-area:act}
+  .hud-tel{grid-area:tel;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;font-size:calc(9px * var(--ui-scale));border-top:1px solid var(--line);padding-top:8px}
+  .tel b{font-size:calc(11.5px * var(--ui-scale));white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .wordmark{font-size:calc(13px * var(--ui-scale));letter-spacing:.12em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .brand>div{min-width:0}
+  .brand-sub{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:calc(7.5px * var(--ui-scale));letter-spacing:.16em}
+}
+
+/* ================= каркас ================= */
+.shell{max-width:900px;margin:0 auto;padding:16px 14px}
+.panel{background:linear-gradient(180deg,var(--hull),var(--deck));border:1px solid var(--line);border-radius:var(--radius);position:relative;overflow:hidden;box-shadow:var(--panel-lift);margin-bottom:12px}
+.panel::before{content:'';position:absolute;top:0;left:0;right:0;height:1px;background:linear-gradient(90deg,transparent,var(--ion),transparent);opacity:.55}
+.pad{padding:14px 16px}
+.hint{font-size:calc(10.5px * var(--ui-scale));color:var(--dim);letter-spacing:.02em}
+.server-warn{border:1px solid var(--flare);color:var(--flare);background:color-mix(in srgb, var(--flare) 12%, var(--deck));border-radius:12px;padding:10px 12px;margin-bottom:12px;font-size:calc(11.5px * var(--ui-scale));font-weight:600}
+.hidden{display:none !important}
+
+/* фільтри */
+.bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--deck)}
+.seg button{border:0;background:transparent;color:var(--mute);padding:9px 12px;font-size:calc(11px * var(--ui-scale));font-weight:700;letter-spacing:.06em;text-transform:uppercase}
+.seg button+button{border-left:1px solid var(--line)}
+.seg button.on{background:color-mix(in srgb, var(--ion) 18%, var(--deck));color:var(--ion)}
+.search{flex:1;min-width:160px;border:1px solid var(--line);background:var(--deck);color:var(--ink);border-radius:10px;padding:9px 12px;font-size:calc(12px * var(--ui-scale))}
+.search::placeholder{color:var(--dim)}
+.counts{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+.count{display:inline-flex;align-items:center;gap:6px;border:1.5px solid var(--line2);border-radius:12px;padding:6px 10px;font-size:calc(11px * var(--ui-scale));font-weight:700;background:var(--deck)}
+.count b{font-family:'JetBrains Mono',monospace;font-size:calc(13px * var(--ui-scale))}
+.count.progress{border-color:var(--ion);color:var(--ion)}
+.count.conditional{border-color:var(--gold);color:var(--gold)}
+.count.returned{border-color:var(--flare);color:var(--flare)}
+
+/* картка приймання */
+.acc{border-left:4px solid var(--line2)}
+.acc.progress{border-left-color:var(--ion)}
+.acc.accepted{border-left-color:var(--jade)}
+.acc.conditional,.acc.mixed{border-left-color:var(--gold)}
+.acc.returned{border-left-color:var(--flare)}
+.acc.flash{box-shadow:0 0 0 3px var(--ion), var(--panel-lift)}
+.acc-h{display:flex;align-items:flex-start;gap:10px;flex-wrap:wrap}
+.acc-t{flex:1;min-width:200px}
+.acc-t b{font-size:calc(15px * var(--ui-scale));display:block;line-height:1.25}
+.acc-t span{display:block;color:var(--mute);font-size:calc(11px * var(--ui-scale));margin-top:3px}
+.status{display:inline-flex;align-items:center;gap:6px;border-radius:999px;padding:6px 12px;font-size:calc(11px * var(--ui-scale));font-weight:800;letter-spacing:.06em;text-transform:uppercase;white-space:nowrap;border:1.5px solid currentColor}
+.status.progress{color:var(--ion);background:color-mix(in srgb, var(--ion) 14%, transparent)}
+.status.accepted{color:var(--jade);background:color-mix(in srgb, var(--jade) 14%, transparent)}
+.status.conditional,.status.mixed{color:var(--gold);background:color-mix(in srgb, var(--gold) 16%, transparent)}
+.status.returned{color:var(--flare);background:color-mix(in srgb, var(--flare) 16%, transparent)}
+.status.written{color:var(--mute)}
+.status.progress .dot{width:8px;height:8px;border-radius:50%;background:currentColor;animation:pulse 1.2s ease-in-out infinite}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.25}}
+.meta{display:flex;gap:14px;flex-wrap:wrap;margin-top:8px;font-size:calc(10.5px * var(--ui-scale));color:var(--dim)}
+.meta b{color:var(--ink);font-weight:600}
+table.pos{width:100%;border-collapse:collapse;margin-top:10px;font-size:calc(12px * var(--ui-scale))}
+table.pos th{text-align:left;font-size:calc(9.5px * var(--ui-scale));letter-spacing:.14em;text-transform:uppercase;color:var(--dim);font-weight:700;padding:6px 8px;border-bottom:1px solid var(--line)}
+table.pos td{padding:8px;border-bottom:1px solid var(--line);vertical-align:top}
+table.pos tr:last-child td{border-bottom:none}
+td.batch{font-family:'JetBrains Mono',monospace;font-weight:700;font-size:calc(15px * var(--ui-scale));white-space:nowrap}
+td.batch i{font-style:normal;font-size:calc(9px * var(--ui-scale));color:var(--dim);display:block;font-family:'Exo 2',sans-serif;font-weight:500}
+.dec{font-weight:700;white-space:nowrap}
+.dec.accepted{color:var(--jade)} .dec.conditional{color:var(--gold)} .dec.returned{color:var(--flare)} .dec.none{color:var(--dim);font-weight:500}
+.cond{display:block;font-size:calc(10.5px * var(--ui-scale));color:var(--mute);margin-top:2px;white-space:normal}
+.flag{display:inline-block;font-size:calc(9.5px * var(--ui-scale));padding:2px 7px;border-radius:7px;border:1px solid color-mix(in srgb, var(--flare) 60%, transparent);color:var(--flare);margin:3px 4px 0 0}
+.cat{color:var(--dim);font-size:calc(10px * var(--ui-scale))}
+.empty{text-align:center;color:var(--dim);padding:30px 10px}
+.foot{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;font-size:calc(10px * var(--ui-scale));color:var(--dim);margin-top:8px}
+@media (max-width:560px){
+  table.pos thead{display:none}
+  table.pos tr{display:block;border-bottom:1px solid var(--line);padding:8px 0}
+  table.pos tr:last-child{border-bottom:none}
+  table.pos td{display:block;border:none;padding:2px 0}
+  td.batch{font-size:calc(17px * var(--ui-scale))}
+  td.batch::before{content:'Партія ';font-family:'Exo 2',sans-serif;font-weight:500;font-size:calc(10px * var(--ui-scale));color:var(--dim)}
+  td.qty::before{content:'Кількість: ';color:var(--dim);font-size:calc(10px * var(--ui-scale))}
+}
+#toast-container{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);z-index:100;display:flex;flex-direction:column;gap:8px;align-items:center;pointer-events:none}
+#toast-container div{background:var(--hull);color:var(--ink);border:1px solid var(--line2);border-radius:12px;padding:10px 14px;box-shadow:var(--shadow);font-size:calc(12px * var(--ui-scale));max-width:92vw}
+#toast-container div.err{border-color:var(--flare);color:var(--flare)}
+</style>
+</head>
+<body>
+
+<header class="hud">
+  <a class="back" href="index.html" title="До меню">
+    <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 19l-7-7m0 0l7-7m-7 7h18"/></svg>
+    <span>Меню</span>
+  </a>
+  <div class="brand">
+    <span class="mark" aria-hidden="true">
+      <svg fill="none" stroke="currentColor" stroke-width="1.7" viewBox="0 0 24 24">
+        <path stroke-linecap="round" stroke-linejoin="round" d="M21 16V8a2 2 0 00-1-1.73l-7-4a2 2 0 00-2 0l-7 4A2 2 0 003 8v8a2 2 0 001 1.73l7 4a2 2 0 002 0l7-4A2 2 0 0021 16z"/>
+        <path stroke-linecap="round" stroke-linejoin="round" d="M3.27 6.96L12 12.01l8.73-5.05M12 22.08V12"/>
+      </svg>
+    </span>
+    <div>
+      <div class="wordmark">Приймання<span>·</span>QC</div>
+      <div class="brand-sub">Для складу</div>
+    </div>
+  </div>
+  <div class="hud-tel">
+    <div class="tel">Ви<b id="sessionName">— не увійшли —</b></div>
+    <div class="tel">Оновлено<b class="mono" id="telUpdated">—</b></div>
+    <div class="tel">Триває<b class="mono" id="telProgress">0</b></div>
+  </div>
+  <div class="hud-act">
+    <button class="btn btn-ic" id="refreshBtn" title="Оновити зараз">
+      <svg id="refreshIcon" width="17" height="17" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
+    </button>
+    <button class="btn btn-ic" id="themeToggle" title="Тема">
+      <svg width="17" height="17" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z"/></svg>
+    </button>
+    <button class="btn btn-ic" id="logoutBtn" title="Вийти">Вийти</button>
+  </div>
+</header>
+
+<div class="shell">
+  <div id="serverWarn" class="server-warn hidden"></div>
+
+  <div class="bar">
+    <div class="seg" id="daysSeg">
+      <button type="button" data-days="1">Сьогодні</button>
+      <button type="button" data-days="7" class="on">7 днів</button>
+      <button type="button" data-days="30">30 днів</button>
+    </div>
+    <input class="search" id="search" type="search" placeholder="Пошук: постачальник, товар, партія, № документа" autocomplete="off">
+  </div>
+  <div class="counts" id="counts"></div>
+
+  <div id="list"><div class="panel"><div class="pad empty">Завантажуємо приймання…</div></div></div>
+
+  <div class="foot">
+    <span id="footNote">Сторінка оновлюється сама кожні 30 с. Триває — контролер ще приймає; номери партій уже остаточні.</span>
+    <span id="footVer"></span>
+  </div>
+</div>
+
+<div id="toast-container"></div>
+
+<script src="qc-core.js"></script>
+<script>
+    if (typeof QC === 'undefined') {
+        document.addEventListener('DOMContentLoaded', function () {
+            var b = document.createElement('div');
+            b.className = 'server-warn';
+            b.textContent = 'Не завантажився qc-core.js — перезавантажте сторінку. Якщо не допомагає, повідомте адміністратора.';
+            document.querySelector('.shell').prepend(b);
+        });
+    }
+</script>
+<script>
+        // Сторінка «Приймання» (3.6.0) — для складу і для контролерів: що зараз приймають і чим
+        // закінчилось. Дані — з розгортання акаунта 1 (розділ incoming): незавершені приймання
+        // (триває, номери партій уже зарезервовані) і журнал за обрані дні (рішення по позиціях,
+        // умови, повернення). Вхід — за PIN; складу потрібна роль wh.view (лише перегляд).
+        const GOOGLE_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbzP5qD5E6jS6SRb5grIP0j_FO0h2m_75bGefs5gabhrkIkfINHdRVlYKmqHNEXGaOEl5Q/exec";
+        const MIN_SERVER = '3.6.0';
+        const $ = id => document.getElementById(id);
+        const esc = v => String(v === null || v === undefined ? '' : v).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
+
+        QC.configure({ url: GOOGLE_SCRIPT_URL, section: 'incoming', appName: 'Приймання · стан для складу', auth: true, catalog: false, showBadge: false, idleLimitMs: 0 });
+
+        function showToast(msg, isErr) {
+            const c = $('toast-container'), d = document.createElement('div');
+            d.textContent = msg; if (isErr) d.className = 'err';
+            c.appendChild(d); setTimeout(() => d.remove(), 4500);
+        }
+        const STATUS = {
+            progress: { label: 'Триває', dot: true }, accepted: { label: '✅ Прийнято' }, conditional: { label: '⚠️ Умовно' },
+            mixed: { label: '⚠️ Частково' }, returned: { label: '❌ Повернення' }, written: { label: 'Записано' }
+        };
+        const DEC = { accepted: '✅ Прийнято', conditional: '⚠️ Умовно', returned: '❌ Повернення' };
+        let items = [], days = 7, query = '', loading = false, timer = null, serverVer = '', lastMs = 0, focusId = '';
+        try { days = Number(localStorage.getItem('qc_board_days')) || 7; } catch (e) {}
+        try { focusId = decodeURIComponent((location.hash || '').replace(/^#/, '')); } catch (e) { focusId = ''; }
+
+        function verLt(a, b) { const x = String(a).split('.').map(Number), y = String(b).split('.').map(Number); for (let i = 0; i < 3; i++) { if ((x[i] || 0) < (y[i] || 0)) return true; if ((x[i] || 0) > (y[i] || 0)) return false; } return false; }
+        function renderServerWarn() {
+            const el = $('serverWarn'), old = serverVer && /^\d+\.\d+/.test(serverVer) && verLt(serverVer, MIN_SERVER);
+            el.classList.toggle('hidden', !old);
+            el.textContent = old ? '⚠️ Сервер v' + serverVer + ' старіший за ' + MIN_SERVER + ': список приймань недоступний. Повідомте адміністратора.' : '';
+        }
+        function fmtTime(ms) { if (!ms) return '—'; const d = new Date(ms); const p = n => (n < 10 ? '0' : '') + n; return p(d.getDate()) + '.' + p(d.getMonth() + 1) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes()); }
+        function ago(ms) {
+            if (!ms) return '';
+            const m = Math.round((Date.now() - ms) / 60000);
+            if (m < 1) return 'щойно'; if (m < 60) return m + ' хв тому';
+            const h = Math.floor(m / 60); if (h < 24) return h + ' год ' + (m % 60) + ' хв тому';
+            return Math.floor(h / 24) + ' дн. тому';
+        }
+        function matches(a, q) {
+            if (!q) return true;
+            const hay = [a.supplier, a.docNum, a.controller].concat(a.positions.map(p => p.product + ' ' + p.batch)).join(' ').toLowerCase();
+            return q.split(/\s+/).filter(Boolean).every(w => hay.indexOf(w) !== -1);
+        }
+        function accHtml(a) {
+            const st = STATUS[a.status] || STATUS.written;
+            const when = a.status === 'progress' ? 'почато ' + fmtTime(a.startedMs) + (a.updatedMs ? ' · змінено ' + ago(a.updatedMs) : '') : 'записано ' + fmtTime(a.writtenMs);
+            const rows = a.positions.map(p => {
+                const dk = p.decision || '';
+                let dec = dk ? '<span class="dec ' + dk + '">' + DEC[dk] + '</span>' : (a.status === 'progress' ? '<span class="dec none">рішення ще немає</span>' : '<span class="dec none">—</span>');
+                if (dk === 'conditional') dec += '<span class="cond">' + esc(p.condition || 'очікується документ якості') + (p.conditionDue ? ' · до ' + esc(p.conditionDue) : '') + (p.conditionClosed ? ' · закрито: ' + esc(p.conditionClosed) : '') + '</span>';
+                else if (p.conditionClosed) dec += '<span class="cond">умову закрито: ' + esc(p.conditionClosed) + '</span>';
+                const flags = (p.flags || []).map(f => '<span class="flag">' + esc(f) + '</span>').join('');
+                const batch = p.batch ? esc(p.batch) : '—';
+                const bnote = p.category === 'raw' ? (p.batchReserved || a.status !== 'progress' ? '' : '<i>ще не зарезервовано</i>') : (p.category === 'packaging' ? '<i>дата приймання</i>' : (p.category === 'label' ? '<i>партія виробника</i>' : ''));
+                return '<tr><td>' + p.n + '</td><td><b>' + esc(p.product) + '</b>' + (p.categoryLabel ? ' <span class="cat">· ' + esc(p.categoryLabel.toLowerCase()) + '</span>' : '') + (flags ? '<br>' + flags : '') + '</td>' +
+                       '<td class="qty">' + esc(p.quantity || '—') + '</td><td class="batch">' + batch + bnote + '</td><td>' + dec + '</td></tr>';
+            }).join('');
+            return '<section class="panel acc ' + a.status + '" id="acc-' + esc(a.id) + '"><div class="pad">' +
+                '<div class="acc-h"><div class="acc-t"><b>' + esc(a.supplier || 'Постачальник не вказаний') + '</b><span>№ ' + esc(a.docNum || '—') + (a.docDate ? ' від ' + esc(a.docDate) : '') + ' · приймання ' + esc(a.time || '—') + '</span></div>' +
+                '<span class="status ' + a.status + '">' + (st.dot ? '<span class="dot"></span>' : '') + st.label + '</span></div>' +
+                '<div class="meta"><span>приймає <b>' + esc(a.controller || '—') + '</b>' + (a.updatedBy && a.updatedBy !== a.controller ? ' · змінює <b>' + esc(a.updatedBy) + '</b>' : '') + '</span><span>' + esc(when) + '</span>' +
+                (a.transport ? '<span>транспорт <b>' + esc(a.transport) + '</b></span>' : '') +
+                (a.warehouseAt ? '<span>📦 складу надіслано <b>' + esc(String(a.warehouseAt).slice(0, 16)) + '</b></span>' : '') + '</div>' +
+                '<table class="pos"><thead><tr><th>№</th><th>Товар</th><th>Кількість</th><th>Партія внутр.</th><th>Рішення QC</th></tr></thead><tbody>' + rows + '</tbody></table>' +
+                '</div></section>';
+        }
+        function render() {
+            const q = query.trim().toLowerCase();
+            const shown = items.filter(a => matches(a, q));
+            const cnt = { progress: 0, accepted: 0, conditional: 0, returned: 0, mixed: 0, written: 0 };
+            items.forEach(a => { cnt[a.status] = (cnt[a.status] || 0) + 1; });
+            $('telProgress').textContent = String(cnt.progress);
+            $('counts').innerHTML = [['progress', 'триває'], ['accepted', 'прийнято'], ['conditional', 'умовно'], ['returned', 'повернення']]
+                .map(([k, l]) => '<span class="count ' + k + '"><b>' + (cnt[k] + (k === 'conditional' ? cnt.mixed : 0)) + '</b> ' + l + '</span>').join('');
+            $('list').innerHTML = shown.length ? shown.map(accHtml).join('')
+                : '<div class="panel"><div class="pad empty">' + (items.length ? 'Нічого не знайдено за «' + esc(query) + '»' : 'За ' + (days === 1 ? 'сьогодні' : days + ' днів') + ' приймань немає') + '</div></div>';
+            if (focusId) {
+                const el = $('acc-' + focusId);
+                if (el) { el.classList.add('flash'); el.scrollIntoView({ block: 'start', behavior: 'smooth' }); setTimeout(() => el.classList.remove('flash'), 6000); focusId = ''; }
+            }
+        }
+        function load(manual) {
+            const ss = QC.auth.session && QC.auth.session();
+            if (!ss || !ss.token || loading) return Promise.resolve();
+            loading = true; $('refreshIcon').style.animation = 'spin 1s linear infinite';
+            return QC.request('listReceiving', { days: days }, 45000).then(r => {
+                if (r && r.version) { serverVer = String(r.version); renderServerWarn(); $('footVer').textContent = 'сервер v' + serverVer; }
+                items = r.items || []; lastMs = Date.now();
+                $('telUpdated').textContent = new Date().toLocaleTimeString('uk-UA', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+                render();
+                if (manual) showToast('Оновлено');
+            }).catch(err => {
+                if (err && err.code === 'FORBIDDEN') { $('list').innerHTML = '<div class="panel"><div class="pad empty">У вас немає доступу до цієї сторінки. Потрібна роль wh.view або qc.use — зверніться до адміністратора.</div></div>'; return; }
+                if (err && err.code === 'AUTH') return;
+                showToast('Не вдалося оновити: ' + ((err && err.message) || 'немає зв’язку') + (lastMs ? ' — показано стан на ' + fmtTime(lastMs) : ''), true);
+            }).then(() => { loading = false; $('refreshIcon').style.animation = ''; });
+        }
+        $('daysSeg').addEventListener('click', e => {
+            const b = e.target.closest('button[data-days]'); if (!b) return;
+            days = Number(b.dataset.days);
+            $('daysSeg').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
+            try { localStorage.setItem('qc_board_days', String(days)); } catch (e2) {}
+            load();
+        });
+        $('daysSeg').querySelectorAll('button').forEach(x => x.classList.toggle('on', Number(x.dataset.days) === days));
+        $('search').addEventListener('input', e => { query = e.target.value; render(); });
+        $('refreshBtn').addEventListener('click', () => load(true));
+        $('logoutBtn').addEventListener('click', () => QC.auth.logout());
+        $('themeToggle').addEventListener('click', () => {
+            const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+            document.documentElement.dataset.theme = next;
+            try { localStorage.setItem('qc_theme', next); } catch (e) {}
+        });
+        try { document.documentElement.dataset.theme = (localStorage.getItem('qc_theme') === 'light') ? 'light' : 'dark'; } catch (e) { document.documentElement.dataset.theme = 'dark'; }
+        const style = document.createElement('style'); style.textContent = '@keyframes spin{to{transform:rotate(360deg)}}'; document.head.appendChild(style);
+
+        QC.auth.onChange(session => {
+            $('sessionName').textContent = session ? session.journalName : '— не увійшли —';
+            if (session && session.token) setTimeout(() => load(), 200);
+        });
+        window.addEventListener('hashchange', () => { try { focusId = decodeURIComponent((location.hash || '').replace(/^#/, '')); } catch (e) { focusId = ''; } render(); });
+        timer = setInterval(() => { if (document.visibilityState === 'visible') load(); }, 30000);
+        document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && Date.now() - lastMs > 15000) load(); });
+        QC.auth.require();
+</script>
+</body>
+</html>

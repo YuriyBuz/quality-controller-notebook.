@@ -8,7 +8,7 @@
 //  рівно те, через що чотири розділи півроку працювали на старому коді.
 // =========================================================================
 
-const CODE_VERSION = '3.5.0';
+const CODE_VERSION = '3.6.0';
 const TIMEZONE = 'Europe/Kyiv';
 
 // Таблиця з журналами. Звертаємось за ID, а не через getActiveSpreadsheet():
@@ -373,10 +373,15 @@ function filesCheck_() {
 function sendMail_(subject, body, attachments, section, extraRecipients, senderLabel, htmlBody) {
   let targets = recipients_();
   if (extraRecipients) targets += ',' + extraRecipients;
+  return sendMailTo_(targets.split(','), subject, body, attachments, section, senderLabel, htmlBody);
+}
 
-  const list = targets.split(',')
-    .map(function (value) { return value.trim(); })
-    .filter(function (value) { return value.indexOf('@') > 0; });
+/** Лист на явний список адрес без списку керівництва (3.6.0: склад). */
+function sendMailTo_(addresses, subject, body, attachments, section, senderLabel, htmlBody) {
+  const seen = {};
+  const list = (addresses || [])
+    .map(function (value) { return String(value || '').trim(); })
+    .filter(function (value) { if (value.indexOf('@') <= 0 || seen[value.toLowerCase()]) return false; seen[value.toLowerCase()] = true; return true; });
 
   if (list.length === 0) {
     logEvent_('error', 'mail.noRecipients', { section: section, details: subject });

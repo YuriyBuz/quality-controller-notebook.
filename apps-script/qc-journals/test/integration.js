@@ -39,6 +39,7 @@ function refBook() {
       emp('EMP-0050', 'Бойко Світлана Петрівна', 'Бойко С. П.', 'POS-002', 'fired', '0000'),
       emp('EMP-0001', 'Бондаренко Валерій Валентинович', 'Бондаренко В. В.', 'POS-010', 'active', '0000'),
       emp('EMP-0099', 'Тест Технолог Тестович', 'Тест Т. Т.', 'POS-013', 'active', '5555'),
+      emp('EMP-0070', 'Комірник Тест Тестович', 'Комірник Т. Т.', 'POS-010', 'active', '4444', 'wh.view'),   // склад (3.6.0): лише сторінка «Приймання»
     ],
   });
 }
@@ -1385,6 +1386,99 @@ group('W. 3.5.0: незавершені приймання на сервері, 
   for (let i = 0; i < 3100; i++) inc2.rows.push(filler.slice());
   const lp = env2.__post({ action: 'listPending', token: t2, deviceId: 'tab-1' });
   ok('W10 умовне приймання 3100 рядків тому — і далі «чекає документа»', lp.items.length === 1 && lp.items[0].supplier === 'Давній' && lp.items[0].overdue === true, lp.items.length);
+}
+
+// =====================================================================
+group('X. 3.6.0: резерв партій для складу, лист «📦 Партії на склад», список приймань');
+{
+  const env = envAll({});
+  const tokA = login(env, '7777').token;                  // Попадюк, планшет 1
+  const tokB = login(env, '9999', 'tab-2').token;         // Анастасія Д., планшет 2
+  const book = env.SpreadsheetApp.openById(DATA_ID);
+  const inc = book.getSheetByName('Вхідний контроль');
+  inc.rows.push([stamp(1, 10, 0), stamp(1, 10, 0).slice(0, 16).replace(' ', ', '), 'Попадюк А.М.', 'X', '1', 'ADD-D-001 Антиоксидант', 'raw', '6337', '1 кг', '', '', '✅', '✅', '✅', '✅', '✅', '', '']);
+  const pos = (key, product, cat, extra) => Object.assign({ key, product, category: cat, excluded: false, decision: '', quantity: '25 кг', marking: [], docs: [], otherDocs: [], cp: { package: [], organoleptic: [] }, checks: {} }, extra || {});
+  const state = (id, positions, extra) => Object.assign({ v: 1, ts: Date.now(), acceptanceId: id, header: { supplier: 'Азеліс', docNum: 'РН-9', datetime: '2026-12-08T09:05' },
+    invoice: { state: 'ready', id: 'INV-1', photoLink: '', info: { 'номер': 'РН-9', 'дата': '08.12.2026', 'постачальник': 'ТОВ «Азеліс Україна»' } },
+    transport: { check: '✅ Відповідає', photos: [] }, commonDocs: [], commonOtherDocs: [], files: [], positions, test: false }, extra || {});
+
+  const s1 = env.__post({ action: 'saveDraft', token: tokA, deviceId: 'tab-1', id: 'acc-x', baseRev: 0,
+    state: state('acc-x', [pos('k1', 'ADD-D-001 Антиоксидант', 'raw'), pos('k2', 'ADD-D-002 Консервант', 'raw'), pos('k3', 'Пляшка ПЕТ', 'packaging'), pos('k4', '', 'raw')]) });
+  const rs = book.getSheetByName('Резерв партій');
+  const rrow = key => rs.rows.find(r => r[1] === key);
+  ok('X1 збереження незавершеного бронює номери сировині з товаром: 6338, 6339; тарі й сировині без товару — ні', s1.result === 'success' && s1.batches.k1 === '6338' && s1.batches.k2 === '6339' && !s1.batches.k3 && !s1.batches.k4
+     && rs.rows.length === 3 && rrow('k1')[6] === 'резерв' && rrow('k1')[5] === 'Попадюк А.М.' && rrow('k1')[0] === 'acc-x', JSON.stringify(s1.batches) + ' rows=' + rs.rows.length);
+  const g1 = env.__post({ action: 'getDraft', token: tokB, deviceId: 'tab-2', id: 'acc-x' });
+  ok('X1 у стані на сервері — номер і позначка batchReserved; інший планшет бачить те саме', g1.state.positions[0].batch === '6338' && g1.state.positions[0].batchReserved === true && g1.state.positions[1].batch === '6339' && !g1.state.positions[2].batchReserved);
+
+  const s2 = env.__post({ action: 'saveDraft', token: tokB, deviceId: 'tab-2', id: 'acc-y', baseRev: 0, state: state('acc-y', [pos('m1', 'ADD-D-001 Антиоксидант', 'raw')]) });
+  ok('X2 інше приймання з іншого планшета: 6340 — чужі резерви зайняті; підказка сторінці — 6341', s2.batches.m1 === '6340' && env.suggestRawBatch_() === 6341, JSON.stringify(s2.batches) + ' next=' + env.suggestRawBatch_());
+
+  const st3 = g1.state; st3.positions[1].category = 'packaging'; st3.positions[3].product = 'ADD-D-003 Сіль';
+  const s3 = env.__post({ action: 'saveDraft', token: tokA, deviceId: 'tab-1', id: 'acc-x', baseRev: 1, state: st3 });
+  ok('X3 повторне збереження: 6338 той самий; позиція стала тарою → резерв 6339 скасовано; сировина отримала товар → 6341', s3.batches.k1 === '6338' && !s3.batches.k2 && s3.batches.k4 === '6341'
+     && rrow('k2')[6] === 'скасовано' && rs.rows.length === 5, JSON.stringify(s3.batches) + ' k2=' + rrow('k2')[6] + ' rows=' + rs.rows.length);
+  const g3 = env.__post({ action: 'getDraft', token: tokA, deviceId: 'tab-1', id: 'acc-x' });
+  g3.state.positions[1].category = 'raw';
+  const s3b = env.__post({ action: 'saveDraft', token: tokA, deviceId: 'tab-1', id: 'acc-x', baseRev: 2, state: g3.state });
+  ok('X3 знову сировина → новий номер 6342 (не 6341 своєї ж позиції і не скасований 6339)', s3b.batches.k2 === '6342' && rrow('k2')[6] === 'скасовано' && rs.rows.length === 6, JSON.stringify(s3b.batches));
+
+  const n0 = env.__post({ action: 'notifyWarehouse', token: tokA, deviceId: 'tab-1', id: 'acc-x' });
+  ok('X4 без адрес складу → NO_RECIPIENTS із підказкою; порожній аркуш «email склад» створено', n0.code === 'NO_RECIPIENTS' && /email склад/.test(n0.error) && !!book.getSheetByName('email склад') && env.__state.sent.length === 0, JSON.stringify(n0));
+  book.getSheetByName('email склад').rows.push(['sklad1@test.ua'], [' sklad2@test.ua '], ['']);
+  const n1 = env.__post({ action: 'notifyWarehouse', token: tokA, deviceId: 'tab-1', id: 'acc-x' });
+  const m = env.__state.sent[0];
+  ok('X4 лист складу: лише адреси складу (без керівництва), приймальник, дата й час, 4 позиції з партіями (тара — без номера), посилання на сторінку з id', n1.result === 'success' && n1.recipients === 2 && env.__state.sent.length === 1
+     && m.to === 'sklad1@test.ua,sklad2@test.ua' && m.subject === '📦 Партії: Азеліс, № РН-9 від 08.12.2026 — 4 позиції (приймання QC триває)'
+     && /Приймає: Попадюк А.М./.test(m.body) && /Дата і час: 08\.12\.2026 09:05/.test(m.body) && /1\. ADD-D-001 Антиоксидант — 25 кг — партія 6338 \(сировина\)/.test(m.body) && /Консервант — 25 кг — партія 6342/.test(m.body) && /Пляшка ПЕТ — 25 кг — партія — \(тара\)/.test(m.body) && /Сіль — 25 кг — партія 6341/.test(m.body)
+     && /<b>6338<\/b>/.test(m.htmlBody) && m.htmlBody.indexOf('QC_Receiving_Board.html#acc-x') !== -1 && /триває/.test(m.subject), JSON.stringify({ to: m && m.to, s: m && m.subject, b: m && m.body.slice(0, 300) }));
+  const dsh = book.getSheetByName('Незавершені приймання'), hd = dsh.rows[0], drow = dsh.rows.find(r => r[0] === 'acc-x');
+  ok('X4 у незавершеному — «Склад повідомлено» (коли) і «Склад повідомив» (хто); listDrafts віддає це', /^\d{2}\.\d{2}\.\d{4} \d{2}:\d{2}/.test(String(drow[hd.indexOf('Склад повідомлено')])) && drow[hd.indexOf('Склад повідомив')] === 'Попадюк А.М.'
+     && env.__post({ action: 'listDrafts', token: tokA, deviceId: 'tab-1' }).items.find(d => d.id === 'acc-x').warehouseBy === 'Попадюк А.М.');
+  const n2 = env.__post({ action: 'notifyWarehouse', token: tokB, deviceId: 'tab-2', id: 'acc-x' });
+  ok('X4 повторно з іншого планшета — можна (again: true), другий лист', n2.again === true && env.__state.sent.length === 2 && /Приймає: Анастасія Д\./.test(env.__state.sent[1].body));
+
+  const tokW = login(env, '4444', 'tab-w');
+  ok('X5 комірник (роль wh.view) входить за PIN: лише право viewReceiving', tokW.success === true && JSON.stringify(tokW.permissions) === '["viewReceiving"]', JSON.stringify(tokW.permissions));
+  const lr = env.__post({ action: 'listReceiving', token: tokW.token, deviceId: 'tab-w' });
+  const px = lr.items && lr.items.find(i => i.id === 'acc-x'), pj = lr.items && lr.items.find(i => i.supplier === 'Очім');
+  ok('X5 список приймань: незавершені зверху (триває, хто приймає, партії, склад повідомлено), далі з журналу за 7 днів («Очім» — записано без рішення)', lr.result === 'success' && lr.items.length === 4 && lr.items[0].status === 'progress' && lr.items[1].status === 'progress' && lr.items[2].status === 'written'
+     && px.controller === 'Попадюк А.М.' && px.time === '08.12.2026 09:05' && px.positions.length === 4 && px.positions.map(p => p.batch).join() === '6338,6342,,6341' && px.positions.filter(p => p.category === 'raw').every(p => p.batchReserved) && px.warehouseBy === 'Анастасія Д.'
+     && pj && pj.status === 'written' && pj.positions[0].batch === '12617006' && lr.days === 7 && lr.refreshSec === 30, JSON.stringify(lr.items && lr.items.map(i => [i.id, i.status, i.supplier])));
+  ok('X5 сировина без товару в список не входить; тестові приймання — теж', px.positions.every(p => p.product));
+  const forb = env.__post({ action: 'saveDraft', token: tokW.token, deviceId: 'tab-w', id: 'zz', baseRev: 0, state: state('zz', []) });
+  const forb2 = env.__post({ type: 'incoming', token: tokW.token, deviceId: 'tab-w', recordId: 'zz', acceptanceId: 'zz', time: '08.12.2026, 10:00', supplier: 'X', docNum: '1', transport: { check: '✅' }, files: [], positions: [pos('q', 'ADD-D-001 Антиоксидант', 'raw')] });
+  ok('X5 комірник не може ні зберігати незавершені, ні писати в журнал (FORBIDDEN)', forb.code === 'FORBIDDEN' && forb2.code === 'FORBIDDEN', forb.code + '/' + forb2.code);
+  ok('X5 без сесії список не віддається (AUTH)', env.__post({ action: 'listReceiving', deviceId: 'tab-n' }).code === 'AUTH');
+
+  const wpos = (key, product, batch, extra) => Object.assign({ key, product, category: 'raw', batch, batchAuto: false, quantity: '25 кг', decision: 'accepted',
+    checkPackage: '✅ Ціле', checkMarking: '✅ Відповідає', checkDocs: '✅ Наявні/ОК', checkOrganoleptic: '✅ Відповідає', docsAbsent: false, marking: [], docs: [] }, extra || {});
+  const w = env.__post({ type: 'incoming', token: tokA, deviceId: 'tab-1', recordId: 'acc-x', acceptanceId: 'acc-x', time: '08.12.2026, 09:05', supplier: 'Азеліс', docNum: 'РН-9', transport: { check: '✅ Відповідає' }, files: [],
+    positions: [wpos('k1', 'ADD-D-001 Антиоксидант', '7000'), wpos('k4', 'ADD-D-003 Сіль', '6341', { decision: 'conditional', condition: 'очікується документ якості', conditionDue: '2026-12-12', checkDocs: '❌ Відсутні/Не коректні', docsAbsent: true })] });
+  const hi = inc.rows[0], ix = n => hi.indexOf(n), last2 = inc.rows.slice(-2);
+  ok('X6 запис у журнал: зарезервовані номери остаточні (сторінка прислала 7000 — записано 6338), «Склад повідомлено» перейшло в журнал', w.result === 'success' && last2[0][ix('Партія')] === '6338' && last2[1][ix('Партія')] === '6341'
+     && w.batches[0].from === '7000' && /Анастасія Д\./.test(last2[0][ix('Склад повідомлено')]) && /^\d{2}\.\d{2}\.\d{4}/.test(last2[0][ix('Склад повідомлено')]), JSON.stringify(w.batches) + ' ' + last2.map(r => r[ix('Партія')] + '|' + r[ix('Склад повідомлено')]).join(' ; '));
+  ok('X6 резерви: k1 і k4 — використано, k2 (не записана) — скасовано; незавершене зникло', rrow('k1')[6] === 'використано' && rs.rows.find(r => r[1] === 'k4')[6] === 'використано' && rs.rows.filter(r => r[1] === 'k2').every(r => r[6] === 'скасовано')
+     && !dsh.rows.find(r => r[0] === 'acc-x'), rs.rows.slice(1).map(r => r[1] + ':' + r[3] + ':' + r[6]).join(' '));
+
+  const w3 = env.__post({ type: 'incoming', token: tokA, deviceId: 'tab-1', recordId: 'acc-z', acceptanceId: 'acc-z', time: '08.12.2026, 11:00', supplier: 'Інший', docNum: '5', transport: { check: '✅ Відповідає' }, files: [],
+    positions: [wpos(undefined, 'ADD-D-002 Консервант', '', { batchAuto: true })] });
+  ok('X7 приймання без резерву (стара сторінка): оминає чужий резерв 6340 і використані → 6343', w3.batches[0].batch === '6343', JSON.stringify(w3.batches));
+  env.__post({ action: 'deleteDraft', token: tokB, deviceId: 'tab-2', id: 'acc-y' });
+  ok('X8 видалення незавершеного скасовує його резерв; номер 6340 не повертається — наступний 6344', rrow('m1')[6] === 'скасовано' && env.suggestRawBatch_() === 6344, rrow('m1')[6] + ' next=' + env.suggestRawBatch_());
+
+  const lr2 = env.__post({ action: 'listReceiving', token: tokW.token, deviceId: 'tab-w', days: 1 });
+  const jx = lr2.items.find(i => i.id === 'acc-x');
+  ok('X9 після запису сторінка бачить acc-x із журналу: умовно (одна позиція чекає документ до 12.12.2026), рішення по позиціях, прапорець «документи ❌»', jx && jx.status === 'conditional' && jx.positions.length === 2 && jx.positions[0].decision === 'accepted' && jx.positions[1].decision === 'conditional'
+     && jx.positions[1].conditionDue === '12.12.2026' && jx.positions[1].flags.includes('документи ❌') && jx.controller === 'Попадюк А.М.' && lr2.items[0].status !== 'progress' || (lr2.items[0].status === 'progress' && lr2.items[0].id !== 'acc-y'), JSON.stringify(jx));
+  ok('X9 відповідь кешується на 20 с (той самий generatedMs), days обмежено 60', env.__post({ action: 'listReceiving', token: tokW.token, deviceId: 'tab-w', days: 1 }).generatedMs === lr2.generatedMs
+     && env.__post({ action: 'listReceiving', token: tokW.token, deviceId: 'tab-w', days: 999 }).days === 60);
+
+  const sent2 = env.__state.sent.length;
+  const stt = env.__post({ action: 'saveDraft', token: tokA, deviceId: 'tab-1', id: 'acc-t', baseRev: 0, state: state('acc-t', [pos('t1', 'ADD-D-001 Антиоксидант', 'raw')], { test: true }) });
+  ok('X10 тестове приймання: без резерву, складу не надсилається, у списку приймань його немає', stt.result === 'success' && !Object.keys(stt.batches || {}).length && env.__post({ action: 'notifyWarehouse', token: tokA, deviceId: 'tab-1', id: 'acc-t' }).code === 'BAD_REQUEST'
+     && env.__state.sent.length === sent2 && !env.__post({ action: 'listReceiving', token: tokA, deviceId: 'tab-1', days: 2 }).items.some(i => i.id === 'acc-t'));
+  ok('X10 контролер (qc.use) теж має viewReceiving — сторінку «Приймання» бачать і контролери', login(env, '7777', 'tab-3').permissions.includes('viewReceiving'));
 }
 
 console.log(`\n${fail ? '✗' : '✓'} пройдено ${pass}, провалено ${fail}`);

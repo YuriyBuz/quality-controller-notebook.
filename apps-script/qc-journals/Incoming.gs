@@ -11,7 +11,7 @@
 //  Якщо на пристрої ШІ не встиг (офлайн, збій), рядки лягають з «⏳», черга
 //  (Verify.gs) довершує звірку, і тоді ж іде той самий один лист.
 // =========================================================================
-const FILE_VERSION_INCOMING = '3.5.0';   // версія цього файлу; /exec і selfTest() звіряють усі файли з CODE_VERSION
+const FILE_VERSION_INCOMING = '3.6.0';   // версія цього файлу; /exec і selfTest() звіряють усі файли з CODE_VERSION
 
 const INCOMING_SHEET = 'Вхідний контроль';
 const INCOMING_TEST_SHEET = 'Вхідний контроль ТЕСТ';  // тестові приймання — окремо від журналу (3.4.0)
@@ -99,22 +99,29 @@ function rawSequence_(list) {
   return { max: max, limit: limit };
 }
 
-/** Номери партій сировини, що вже є в аркуші: { used: {6338: true}, list: [...], max: 6338, limit }. */
-function rawBatchesUsed_(sheet) {
+/**
+ * Номери партій сировини, що вже зайняті: у журналі і (3.6.0) заброньовані для інших
+ * приймань — { used: {6338: true}, list: [...], max: 6338, limit }. excludeAccId — чиї
+ * резерви не рахувати (власні номери приймання, яке зараз бронює чи записує).
+ */
+function rawBatchesUsed_(sheet, excludeAccId) {
   const out = { used: {}, list: [], max: 0, limit: Infinity };
-  if (!sheet || sheet.getLastRow() < 2) return out;
-  const h = headerIndex_(sheet);
-  const ci = h['Категорія'], bi = h['Партія'];
-  if (ci === undefined || bi === undefined) return out;
-  const last = sheet.getLastRow(), first = Math.max(2, last - RAW_BATCH_SCAN_ROWS + 1);
-  const lo = Math.min(ci, bi);
-  sheet.getRange(first, lo + 1, last - first + 1, Math.abs(ci - bi) + 1).getValues().forEach(function (r) {
-    const b = cellStr_(r[bi - lo]).trim();
-    if (String(r[ci - lo]).trim() !== 'raw' || !RAW_BATCH_RE.test(b)) return;
-    const n = parseInt(b, 10);
-    out.used[n] = true;
-    out.list.push(n);
-  });
+  if (sheet && sheet.getLastRow() >= 2) {
+    const h = headerIndex_(sheet);
+    const ci = h['Категорія'], bi = h['Партія'];
+    if (ci !== undefined && bi !== undefined) {
+      const last = sheet.getLastRow(), first = Math.max(2, last - RAW_BATCH_SCAN_ROWS + 1);
+      const lo = Math.min(ci, bi);
+      sheet.getRange(first, lo + 1, last - first + 1, Math.abs(ci - bi) + 1).getValues().forEach(function (r) {
+        const b = cellStr_(r[bi - lo]).trim();
+        if (String(r[ci - lo]).trim() !== 'raw' || !RAW_BATCH_RE.test(b)) return;
+        const n = parseInt(b, 10);
+        out.used[n] = true;
+        out.list.push(n);
+      });
+    }
+  }
+  reservedBatches_(excludeAccId).forEach(function (n) { if (!out.used[n]) { out.used[n] = true; out.list.push(n); } });
   const seq = rawSequence_(out.list);
   out.max = seq.max; out.limit = seq.limit;
   return out;
@@ -137,7 +144,9 @@ function assignRawBatches_(acc) {
   const raws = acc.positions.filter(function (p) { return p.category === 'raw'; });
   if (!raws.length) return [];
   const book = dataSpreadsheet_();
-  const u = rawBatchesUsed_(book.getSheetByName(INCOMING_SHEET));
+  const u = rawBatchesUsed_(book.getSheetByName(INCOMING_SHEET), acc.id);
+  // заброньовані для цього приймання (3.6.0) — склад їх уже знає, тож вони остаточні
+  const res = acc.test ? {} : reservationsOf_(book.getSheetByName(RESERVE_SHEET), acc.id);
   if (acc.test) {
     const t = rawBatchesUsed_(book.getSheetByName(INCOMING_TEST_SHEET));
     Object.keys(t.used).forEach(function (k) { u.used[k] = true; });
@@ -149,6 +158,13 @@ function assignRawBatches_(acc) {
   // 1) ручні номери: вільний лишається, зайнятий (у журналі чи двічі в цьому прийманні) — на заміну
   raws.forEach(function (p) {
     p.batchSent = p.batch;
+    const r = p.key && res[p.key];
+    if (r && RAW_BATCH_RE.test(r.batch) && !u.used[parseInt(r.batch, 10)] && !mine[parseInt(r.batch, 10)]) {
+      const rn = parseInt(r.batch, 10);
+      p.batch = r.batch; p.batchAuto = false; mine[rn] = true;
+      if (rn > u.max && rn <= u.limit) u.max = rn;
+      return;
+    }
     if (p.batchAuto || !p.batch) { need.push(p); return; }
     if (!RAW_BATCH_RE.test(p.batch)) return;                 // «б/н», «12-А» — не наша нумерація, не чіпаємо
     const n = parseInt(p.batch, 10);
@@ -236,6 +252,119 @@ function handleCheckPosition_(data, session) {
 
 // ---------- запис приймання ----------
 /** Нова сторінка шле positions[]; стара (до 3.2) — один товар полями верхнього рівня. */
+// ---------- резерв партій сировини (3.6.0) ----------
+// Склад отримує внутрішній номер партії задовго до запису в журнал (лист «📦 Партії на
+// склад» і сторінка «Приймання»), тому номер бронюється на сервері, щойно позиція стала
+// «сировина + товар», — під час збереження незавершеного приймання, за кілька секунд
+// після того, як ШІ розпізнав накладну й підібрав товари. Заброньований номер зайнятий
+// для решти приймань; під час запису в журнал позиція отримує саме його. Скасований
+// резерв (позицію виключили, категорію змінили, приймання видалили) номер не повертає:
+// пропуск у нумерації безпечніший за один номер на двох товарах.
+const RESERVE_SHEET = 'Резерв партій';
+const RESERVE_COLS = ['ID приймання', 'Ключ позиції', 'Товар', 'Партія', 'Зарезервовано', 'Хто', 'Статус', 'Оновлено'];
+const RESERVE_ACTIVE = 'резерв', RESERVE_USED = 'використано', RESERVE_CANCELLED = 'скасовано';
+const RESERVE_SCAN_ROWS = 3000;
+
+function reserveSheet_() { return ensureSheet_(dataSpreadsheet_(), RESERVE_SHEET, RESERVE_COLS); }
+/** Рядки резерву (останні RESERVE_SCAN_ROWS): { row, id, key, product, batch, status, h }. */
+function reserveRows_(sheet) {
+  if (!sheet || sheet.getLastRow() < 2) return [];
+  const h = headerIndex_(sheet);
+  const last = sheet.getLastRow(), first = Math.max(2, last - RESERVE_SCAN_ROWS + 1);
+  return sheet.getRange(first, 1, last - first + 1, sheet.getLastColumn()).getValues().map(function (v, i) {
+    const g = function (n) { return h[n] === undefined ? '' : cellStr_(v[h[n]]).trim(); };
+    return { row: first + i, id: g('ID приймання'), key: g('Ключ позиції'), product: g('Товар'), batch: g('Партія'), status: g('Статус'), h: h };
+  });
+}
+/**
+ * Номери з аркуша резерву, які не можна видавати: чинні резерви інших приймань і всі
+ * скасовані чи використані (номер, що вже побував у листі складу, не дістається нікому
+ * вдруге). Не рахуються лише чинні резерви самого приймання excludeAccId.
+ */
+function reservedBatches_(excludeAccId) {
+  let sheet = null;
+  try { sheet = dataSpreadsheet_().getSheetByName(RESERVE_SHEET); } catch (e) { return []; }
+  const out = [];
+  reserveRows_(sheet).forEach(function (r) {
+    if (!RAW_BATCH_RE.test(r.batch) || (r.status === RESERVE_ACTIVE && excludeAccId && r.id === excludeAccId)) return;
+    out.push(parseInt(r.batch, 10));
+  });
+  return out;
+}
+/** Чинні резерви одного приймання: ключ позиції → рядок резерву. */
+function reservationsOf_(sheet, accId) {
+  const out = {};
+  if (!accId) return out;
+  reserveRows_(sheet).forEach(function (r) { if (r.id === accId && r.status === RESERVE_ACTIVE && r.key) out[r.key] = r; });
+  return out;
+}
+function setReserveStatus_(sheet, r, status) {
+  if (r.h['Статус'] !== undefined) sheet.getRange(r.row, r.h['Статус'] + 1).setValue(status);
+  if (r.h['Оновлено'] !== undefined) sheet.getRange(r.row, r.h['Оновлено'] + 1).setValue(now_());
+}
+/**
+ * Під блокуванням, зі стану незавершеного приймання: сировині з товаром — номер із нумерації
+ * (журнал + чужі резерви); позиціям, що перестали бути сировиною або виключені, резерв
+ * скасовується. Записує номери в позиції стану (batch, batchReserved) і повертає
+ * { ключ позиції: номер } — сторінка показує їх як остаточні.
+ */
+function reserveRawBatches_(accId, st, who) {
+  const sheet = reserveSheet_();
+  const mine = reservationsOf_(sheet, accId);
+  const out = {};
+  const live = function (p) { return !!(p && !p.excluded && p.category === 'raw' && str2_(p.product)); };
+  Object.keys(mine).forEach(function (key) {
+    const p = st.positions.filter(function (x) { return x && x.key === key; })[0];
+    if (live(p)) {
+      out[key] = mine[key].batch;
+      if (str2_(p.product) !== mine[key].product && mine[key].h['Товар'] !== undefined) sheet.getRange(mine[key].row, mine[key].h['Товар'] + 1).setValue(sheetText_(str2_(p.product)));
+    } else {
+      setReserveStatus_(sheet, mine[key], RESERVE_CANCELLED);
+    }
+  });
+  const need = st.positions.filter(function (p) { return live(p) && str2_(p.key) && !out[p.key]; });
+  if (need.length) {
+    const u = rawBatchesUsed_(dataSpreadsheet_().getSheetByName(INCOMING_SHEET), accId);
+    Object.keys(out).forEach(function (key) {                 // власні чинні резерви теж зайняті
+      const n = parseInt(out[key], 10);
+      if (RAW_BATCH_RE.test(out[key])) { u.used[n] = true; if (n > u.max && n <= u.limit) u.max = n; }
+    });
+    if (u.max) {                                   // без історії нумерації нічого не вигадуємо
+      const stamp = now_();
+      let next = u.max + 1;
+      need.forEach(function (p) {
+        while (u.used[next]) next++;
+        out[p.key] = String(next); u.used[next] = true;
+        sheet.appendRow([accId, p.key, str2_(p.product), String(next), stamp, who, RESERVE_ACTIVE, stamp].map(sheetText_));
+        next++;
+      });
+    }
+  }
+  st.positions.forEach(function (p) {
+    if (!p) return;
+    if (p.key && out[p.key]) { p.batch = out[p.key]; p.batchReserved = true; }
+    else if (p.batchReserved) p.batchReserved = false;
+  });
+  return out;
+}
+/** Після запису в журнал: резерви цього приймання — «використано» (що записали) або «скасовано». */
+function finishReservations_(accId, positions) {
+  const sheet = dataSpreadsheet_().getSheetByName(RESERVE_SHEET);
+  if (!sheet) return;
+  const mine = reservationsOf_(sheet, accId);
+  Object.keys(mine).forEach(function (key) {
+    const p = positions.filter(function (x) { return x.key === key && x.category === 'raw'; })[0];
+    setReserveStatus_(sheet, mine[key], p && String(p.batch) === mine[key].batch ? RESERVE_USED : RESERVE_CANCELLED);
+  });
+}
+function cancelReservations_(accId) {
+  const sheet = dataSpreadsheet_().getSheetByName(RESERVE_SHEET);
+  if (!sheet) return 0;
+  const mine = reservationsOf_(sheet, accId);
+  Object.keys(mine).forEach(function (key) { setReserveStatus_(sheet, mine[key], RESERVE_CANCELLED); });
+  return Object.keys(mine).length;
+}
+
 function normalizeIncoming_(d) {
   const id = str2_(d.acceptanceId || d.recordId) || Utilities.getUuid();
   const header = { time: str2_(d.time), supplier: str2_(d.supplier), docNum: str2_(d.docNum) };
@@ -252,7 +381,7 @@ function normalizeIncoming_(d) {
       const docs = arr_(p.docs);
       const docsCommon = !!p.docsCommon && !docs.length && commonDocs.length > 0;
       return {
-        n: i + 1, lineIndex: parseInt(p.lineIndex, 10) || 0,
+        n: i + 1, lineIndex: parseInt(p.lineIndex, 10) || 0, key: str2_(p.key),
         product: str2_(p.product), category: str2_(p.category), batch: str2_(p.batch), batchAuto: p.batchAuto === true, quantity: str2_(p.quantity),
         prodDate: str2_(p.prodDate), expDate: str2_(p.expDate),
         checkPackage: str2_(p.checkPackage), checkMarking: str2_(p.checkMarking), checkDocs: str2_(p.checkDocs), checkOrganoleptic: str2_(p.checkOrganoleptic),
@@ -384,6 +513,14 @@ function writeIncoming_(data, session) {
     const commonDocLinks = acc.commonDocs && acc.commonDocs.length ? savePhotoList_(acc.commonDocs, 'Incoming_Docs', objectName) : [];
     const headerEdits = formatEdits_(acc.headerEdits, 'Шапка · ');
     const aiOn = aiEnabled_();
+    // 3.6.0: якщо складу вже пішов лист «📦 Партії на склад» — позначка переходить у журнал
+    let warehouseMark = '';
+    if (!acc.test) {
+      try {
+        const ds = book.getSheetByName(DRAFTS_SHEET), df = ds ? findDraft_(ds, acc.id) : null;
+        if (df && df.sum.warehouseAt) warehouseMark = df.sum.warehouseAt + (df.sum.warehouseBy ? ' · ' + df.sum.warehouseBy : '');
+      } catch (e) { /* без позначки */ }
+    }
     const width = Math.max(colRecordId, colEmpId, Math.max.apply(null, config.extra.map(function (n) { return cols[n]; })));
 
     rows = acc.positions.map(function (p, i) {
@@ -418,6 +555,7 @@ function writeIncoming_(data, session) {
       put('Термін умови', p.decision === 'conditional' && p.conditionDue ? humanDate_(p.conditionDue) : '');
       put('Залишок терміну', shelfLeft_(p.prodDate, p.expDate, acc.header.time));
       put('Інші документи', savePhotoList_(p.otherDocs, 'Incoming_OtherDocs', p.product).concat(commonOtherLinks).join('; '));
+      put('Склад повідомлено', warehouseMark);
       if (aiOn && rowPending_(docsRes.text, z, !!(inv || acc.invoiceId || invoiceLink))) pending = true;
       return row;
     });
@@ -429,6 +567,8 @@ function writeIncoming_(data, session) {
       rowNums.push(sheet.getLastRow());
     });
     markWritten_(acc.rowIds[0]);
+    if (!acc.test) { try { finishReservations_(acc.id, acc.positions); } catch (e) { logEvent_('error', 'reserve.finishFailed', { section: 'incoming', details: acc.id + ': ' + e }); } }
+    receivingBump_();
     // відправлене приймання — більше не незавершене (на будь-якому пристрої)
     try { removeDraft_(acc.id); } catch (e) { logEvent_('error', 'draft.removeFailed', { section: 'incoming', details: acc.id + ': ' + e }); }
 
@@ -804,6 +944,7 @@ function handleFulfillCondition_(data, session) {
     const decision = returned ? DECISIONS.returned : DECISIONS.accepted;
     set('Рішення', decision);
     set('Умову закрито', closed);
+    receivingBump_();
     view = { test: data.test === true, returned: returned, supplier: g('Постачальник'), docNum: g('№ Документа'), product: product, batch: g('Партія'),
              quantity: g('Кількість'), acceptedAt: g('Час'), condition: g('Умова'), due: g('Термін умови'), closed: closed, comment: comment,
              verify: verify, docs: docs, acceptId: g('ID приймання'), recordId: rid };
@@ -1006,6 +1147,7 @@ function incomingReportThisMonth() {
 // =========================================================================
 const DRAFTS_SHEET = 'Незавершені приймання';
 const DRAFT_COLS = ['ID', 'Створено', 'Почав', 'Змінено', 'Змінив', 'Постачальник', '№ документа', 'Позицій', 'Рішень', 'Тест', 'Версія', 'Створено (мс)', 'Змінено (мс)'];
+const DRAFT_COLS_360 = ['Склад повідомлено', 'Склад повідомив'];      // 3.6.0 — додаються до аркуша, створеного раніше
 const DRAFT_STATE_COLS = 8;
 const DRAFT_CHUNK = 45000;               // клітинка таблиці вміщує до 50 000 символів
 const DRAFT_REMIND_DAYS = 5;
@@ -1018,7 +1160,12 @@ function draftStateCols_() {
   for (let i = 1; i <= DRAFT_STATE_COLS; i++) out.push(i === 1 ? 'Стан' : 'Стан ' + i);
   return out;
 }
-function draftsSheet_() { return ensureSheet_(dataSpreadsheet_(), DRAFTS_SHEET, DRAFT_COLS.concat(draftStateCols_())); }
+let draftsSheetChecked_ = false;
+function draftsSheet_() {
+  const sheet = ensureSheet_(dataSpreadsheet_(), DRAFTS_SHEET, DRAFT_COLS.concat(draftStateCols_()).concat(DRAFT_COLS_360));
+  if (!draftsSheetChecked_) { DRAFT_COLS_360.forEach(function (n) { ensureColumn_(sheet, n); }); draftsSheetChecked_ = true; }
+  return sheet;
+}
 
 function draftRows_(sheet) {
   if (!sheet || sheet.getLastRow() < 2) return [];
@@ -1032,7 +1179,8 @@ function draftSummary_(r) {
     id: cellStr_(g('ID')).trim(), created: cellStr_(g('Створено')), createdBy: cellStr_(g('Почав')), updated: cellStr_(g('Змінено')), updatedBy: cellStr_(g('Змінив')),
     supplier: cellStr_(g('Постачальник')), docNum: cellStr_(g('№ документа')), positions: Number(g('Позицій')) || 0, decided: Number(g('Рішень')) || 0,
     test: cellStr_(g('Тест')).trim() === 'так', rev: Number(g('Версія')) || 0, createdMs: createdMs, updatedMs: Number(g('Змінено (мс)')) || 0,
-    ageDays: createdMs ? Math.floor((Date.now() - createdMs) / 86400000) : 0
+    ageDays: createdMs ? Math.floor((Date.now() - createdMs) / 86400000) : 0,
+    warehouseAt: cellStr_(g('Склад повідомлено')).trim(), warehouseBy: cellStr_(g('Склад повідомив')).trim()
   };
 }
 function draftStateOf_(r) {
@@ -1120,10 +1268,6 @@ function handleSaveDraft_(data, session) {
   if (!pre && baseRev > 0) return gone;
   const links = saveDraftPhotos_(st);
   delete st.serverRev;
-  const json = JSON.stringify(st);
-  const chunks = [];
-  for (let i = 0; i < json.length; i += DRAFT_CHUNK) chunks.push('J' + json.slice(i, i + DRAFT_CHUNK));   // «J» — щоб таблиця не прочитала частину як число чи формулу
-  if (chunks.length > DRAFT_STATE_COLS) throw fail_('TOO_BIG', 'Приймання завелике для збереження на сервері — відправте його або розділіть');
   const act = st.positions.filter(function (p) { return p && !p.excluded; });
   const supplier = str2_(st.header && st.header.supplier) || str2_(st.invoice && st.invoice.info && st.invoice.info['постачальник']);
   const lock = LockService.getScriptLock();
@@ -1134,6 +1278,16 @@ function handleSaveDraft_(data, session) {
     const cur = findDraft_(sheet, id);
     if (cur && cur.sum.rev !== baseRev) return conflict(cur.sum);
     if (!cur && baseRev > 0) return gone;
+    // 3.6.0: номери партій сировини бронюються тут, під блокуванням, — склад отримує остаточні
+    let batches = {};
+    if (!st.test) {
+      try { batches = reserveRawBatches_(id, st, session.journalName); }
+      catch (e) { logEvent_('error', 'reserve.failed', { actor: session.name, section: 'incoming', details: id + ': ' + e }); }
+    }
+    const json = JSON.stringify(st);
+    const chunks = [];
+    for (let i = 0; i < json.length; i += DRAFT_CHUNK) chunks.push('J' + json.slice(i, i + DRAFT_CHUNK));   // «J» — щоб таблиця не прочитала частину як число чи формулу
+    if (chunks.length > DRAFT_STATE_COLS) throw fail_('TOO_BIG', 'Приймання завелике для збереження на сервері — відправте його або розділіть');
     const h = headerIndex_(sheet), nowMs = Date.now(), rev = (cur ? cur.sum.rev : 0) + 1;
     const row = cur ? cur.r.v.slice() : [];
     while (row.length < sheet.getLastColumn()) row.push('');
@@ -1144,8 +1298,10 @@ function handleSaveDraft_(data, session) {
     put('Рішень', act.filter(function (p) { return p.decision; }).length); put('Тест', st.test ? 'так' : ''); put('Версія', rev);
     draftStateCols_().forEach(function (n, i) { put(n, chunks[i] || ''); });
     if (cur) sheet.getRange(cur.r.row, 1, 1, row.length).setValues([row]); else sheet.appendRow(row);
-    out = { result: 'success', version: CODE_VERSION, rev: rev, links: links, createdBy: cur ? cur.sum.createdBy : session.journalName,
-            createdMs: cur ? cur.sum.createdMs : nowMs, updatedBy: session.journalName, updatedMs: nowMs };
+    receivingBump_();
+    out = { result: 'success', version: CODE_VERSION, rev: rev, links: links, batches: batches, createdBy: cur ? cur.sum.createdBy : session.journalName,
+            createdMs: cur ? cur.sum.createdMs : nowMs, updatedBy: session.journalName, updatedMs: nowMs,
+            warehouseAt: cur ? cur.sum.warehouseAt : '', warehouseBy: cur ? cur.sum.warehouseBy : '' };
     if (!cur) logEvent_('info', 'draft.created', { actor: session.name, device: data.deviceId, section: 'incoming', details: id + ': ' + (supplier || '—') });
   } finally {
     lock.releaseLock();
@@ -1163,6 +1319,8 @@ function handleDeleteDraft_(data, session) {
     const f = sheet ? findDraft_(sheet, id) : null;
     if (f) {
       sheet.deleteRow(f.r.row);
+      try { cancelReservations_(id); } catch (e) { logEvent_('error', 'reserve.cancelFailed', { section: 'incoming', details: id + ': ' + e }); }
+      receivingBump_();
       logEvent_('info', 'draft.deleted', { actor: session.name, device: data.deviceId, section: 'incoming',
         details: id + ': ' + (f.sum.supplier || '—') + ', № ' + (f.sum.docNum || '—') + ', почав ' + (f.sum.createdBy || '—') + ' ' + f.sum.created });
     }
@@ -1255,4 +1413,198 @@ function cleanupIncomingOrphans_(trash) {
   Logger.log(msg);
   if (trash && found) logEvent_('info', 'cleanup.incoming', { section: 'incoming', details: msg });
   return { found: found, trashed: trash ? found : 0, kept: kept, fresh: fresh, mb: mb };
+}
+
+// ---------- склад (3.6.0): лист «📦 Партії на склад» і сторінка «Приймання» ----------
+// Склад має готувати місце й клеїти внутрішні номери партій, не чекаючи, поки контролер
+// дофотографує сертифікати. Тому: номери бронюються під час збереження незавершеного
+// приймання (див. резерв вище), контролер натискає «📦 Партії на склад» — складу йде один
+// лист: хто приймає, коли, що, з якими номерами, і посилання на сторінку «Приймання».
+// Сторінка (QC_Receiving_Board.html) сама оновлюється і показує стан кожного приймання:
+// триває / прийнято / умовно (що чекаємо) / повернення — з незавершених і з журналу.
+const WAREHOUSE_EMAIL_SHEET = 'email склад';
+const BOARD_URL_DEFAULT = 'https://yuriybuz.github.io/quality-controller-notebook./QC_Receiving_Board.html';
+const RECEIVING_DAYS_DEFAULT = 7, RECEIVING_DAYS_MAX = 60, RECEIVING_SCAN_ROWS = 2500, RECEIVING_CACHE_SEC = 20;
+const RECEIVING_CHECKS = [['Пакування', 'пакування'], ['Маркування', 'маркування'], ['Документи', 'документи'], ['Органолептика', 'органолептика']];
+
+function boardUrl_() {
+  let u = '';
+  try { u = PropertiesService.getScriptProperties().getProperty('BOARD_URL') || ''; } catch (e) { /* типова адреса */ }
+  return String(u).trim() || BOARD_URL_DEFAULT;
+}
+/** Адреси складу — аркуш «email склад», колонка A з другого рядка. Порожній аркуш створюється, щоб було куди вписати. */
+function warehouseRecipients_() {
+  const sheet = ensureSheet_(dataSpreadsheet_(), WAREHOUSE_EMAIL_SHEET, ['email складу — кому йде лист «📦 Партії на склад»']);
+  if (sheet.getLastRow() < 2) return [];
+  return sheet.getRange(2, 1, sheet.getLastRow() - 1, 1).getValues()
+    .map(function (r) { return String(r[0] || '').trim(); })
+    .filter(function (v) { return v.indexOf('@') > 0; });
+}
+/** '2026-12-07T09:05' → '07.12.2026 09:05'; інше — як є. */
+function humanDateTime_(v) {
+  const m = String(v || '').match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/);
+  return m ? m[3] + '.' + m[2] + '.' + m[1] + ' ' + m[4] + ':' + m[5] : cellStr_(v);
+}
+function decisionKey_(text) {
+  const t = String(text || '');
+  return t.indexOf('⚠️') === 0 ? 'conditional' : (t.indexOf('❌') === 0 ? 'returned' : (t.indexOf('✅') === 0 ? 'accepted' : ''));
+}
+/** Позиції незавершеного приймання для складу — лише з товаром. */
+function receivingPositionsFromState_(st) {
+  const out = [];
+  (st.positions || []).forEach(function (p) {
+    if (!p || p.excluded || !str2_(p.product)) return;
+    const flags = [];
+    RECEIVING_CHECKS.forEach(function (c) { if (p.checks && String(p.checks[{ 'Пакування': 'package', 'Маркування': 'marking', 'Документи': 'docs', 'Органолептика': 'organoleptic' }[c[0]]] || '').indexOf('❌') === 0) flags.push(c[1] + ' ❌'); });
+    if (p.check && p.check.state === 'done' && p.check.status && p.check.status !== 'ok') flags.push('ШІ: ' + trimText_(p.check.text, 80));
+    out.push({ n: out.length + 1, key: str2_(p.key), product: str2_(p.product), category: str2_(p.category), categoryLabel: CATEGORY_LABELS[p.category] || '',
+               batch: str2_(p.batch), batchReserved: !!p.batchReserved, quantity: str2_(p.quantity),
+               decision: DECISIONS[p.decision] ? p.decision : '', decisionText: DECISIONS[p.decision] || '',
+               condition: p.decision === 'conditional' ? (str2_(p.condition) || 'очікується документ якості') : '', conditionDue: p.decision === 'conditional' ? humanDate_(str2_(p.conditionDue)) : '',
+               conditionClosed: '', flags: flags });
+  });
+  return out;
+}
+function receivingStatus_(ps, inProgress) {
+  if (inProgress) return 'progress';
+  if (!ps.some(function (p) { return p.decision; })) return 'written';
+  const ret = ps.filter(function (p) { return p.decision === 'returned'; }).length;
+  const open = ps.some(function (p) { return p.decision === 'conditional' && !p.conditionClosed; });
+  if (ret === ps.length) return 'returned';
+  if (ret) return 'mixed';
+  return open ? 'conditional' : 'accepted';
+}
+/** Лист складу: тема, текст, HTML. v: { id, controller, time, supplier, docNum, docDate, positions, link }. */
+function warehouseMail_(v) {
+  const n = v.positions.length;
+  const subject = '📦 Партії: ' + (v.supplier || '—') + ', № ' + (v.docNum || '—') + (v.docDate ? ' від ' + v.docDate : '') + ' — ' + n + ' ' + (n === 1 ? 'позиція' : (n < 5 ? 'позиції' : 'позицій')) + ' (приймання QC триває)';
+  let text = 'ПРИЙМАННЯ СИРОВИНИ — для складу\n';
+  text += 'Приймає: ' + (v.controller || '—') + '\nДата і час: ' + (v.time || '—') + '\n';
+  text += 'Постачальник: ' + (v.supplier || '—') + '\nДокумент: № ' + (v.docNum || '—') + (v.docDate ? ' від ' + v.docDate : '') + '\n\n';
+  v.positions.forEach(function (p) {
+    text += p.n + '. ' + p.product + ' — ' + (p.quantity || '—') + ' — партія ' + (p.batch || '—') + (p.categoryLabel ? ' (' + p.categoryLabel.toLowerCase() + ')' : '') + '\n';
+  });
+  text += '\nСтан приймання (триває / прийнято / умовно / повернення) — на сторінці, вона оновлюється сама:\n' + v.link + '\n\n';
+  text += 'Приймання QC ще триває: рішення по кожній позиції з\'явиться на сторінці, щойно контролер його завершить. Вхід на сторінку — за вашим PIN.\n';
+  const esc = esc_;
+  let html = '<div style="font-family:Arial,sans-serif;font-size:14px;color:#111">';
+  html += '<p style="margin:0 0 6px;font-size:16px"><b>📦 Приймання сировини — для складу</b></p>';
+  html += '<p style="margin:0 0 12px;color:#444">Приймає: <b>' + esc(v.controller || '—') + '</b> · ' + esc(v.time || '—') + '<br>Постачальник: <b>' + esc(v.supplier || '—') + '</b> · документ № ' + esc(v.docNum || '—') + (v.docDate ? ' від ' + esc(v.docDate) : '') + '</p>';
+  html += '<table cellpadding="6" cellspacing="0" style="border-collapse:collapse;border:1px solid #cbd5e1;min-width:420px"><tr style="background:#e0f2f1">' +
+          '<th style="border:1px solid #cbd5e1;text-align:left">№</th><th style="border:1px solid #cbd5e1;text-align:left">Товар</th><th style="border:1px solid #cbd5e1;text-align:left">Кількість</th><th style="border:1px solid #cbd5e1;text-align:left">Партія внутр.</th></tr>';
+  v.positions.forEach(function (p) {
+    html += '<tr><td style="border:1px solid #cbd5e1">' + p.n + '</td><td style="border:1px solid #cbd5e1">' + esc(p.product) + (p.categoryLabel ? ' <span style="color:#64748b">· ' + esc(p.categoryLabel.toLowerCase()) + '</span>' : '') + '</td>' +
+            '<td style="border:1px solid #cbd5e1">' + esc(p.quantity || '—') + '</td><td style="border:1px solid #cbd5e1;font-size:16px"><b>' + esc(p.batch || '—') + '</b></td></tr>';
+  });
+  html += '</table>';
+  html += '<p style="margin:16px 0 6px"><a href="' + esc(v.link) + '" style="display:inline-block;background:#0A62C4;color:#fff;text-decoration:none;padding:10px 16px;border-radius:8px;font-weight:bold">Відкрити стан приймання</a></p>';
+  html += '<p style="margin:0;color:#64748b;font-size:12px">Приймання QC ще триває: рішення по кожній позиції (прийнято / умовно / повернення) з\'явиться на сторінці, щойно контролер його завершить; сторінка оновлюється сама. Вхід — за вашим PIN.</p></div>';
+  return { subject: subject, text: text, html: html };
+}
+function handleNotifyWarehouse_(data, session) {
+  requireIncoming_();
+  const id = str2_(data.id);
+  if (!id) throw fail_('BAD_REQUEST', 'Не вказано приймання (id)');
+  const sheet = draftsSheet_();
+  const f = findDraft_(sheet, id);
+  if (!f) throw fail_('NOT_FOUND', 'Приймання ще не збережено на сервері — зачекайте кілька секунд і повторіть');
+  const st = draftStateOf_(f.r) || {};
+  if (st.test) throw fail_('BAD_REQUEST', 'Тестове приймання складу не надсилаємо');
+  const positions = receivingPositionsFromState_(st);
+  if (!positions.length) throw fail_('BAD_REQUEST', 'Немає жодної позиції з товаром — підберіть товари, тоді надішліть складу');
+  const unreserved = positions.filter(function (p) { return p.category === 'raw' && !p.batchReserved; });
+  if (unreserved.length) throw fail_('NOT_READY', 'Номери партій ще не зарезервовано (' + unreserved.map(function (p) { return p.product; }).join(', ') + ') — зачекайте кілька секунд і повторіть');
+  const list = warehouseRecipients_();
+  if (!list.length) throw fail_('NO_RECIPIENTS', 'Немає адрес складу: впишіть їх у аркуш «' + WAREHOUSE_EMAIL_SHEET + '» таблиці QC Data');
+  const inv = st.invoice && st.invoice.info ? st.invoice.info : {};
+  const link = boardUrl_() + '#' + encodeURIComponent(id);
+  const mail = warehouseMail_({
+    id: id, controller: session.journalName, time: humanDateTime_(st.header && st.header.datetime), supplier: f.sum.supplier || str2_(inv['постачальник']),
+    docNum: f.sum.docNum || str2_(inv['номер']), docDate: str2_(inv['дата']), positions: positions, link: link
+  });
+  if (!sendMailTo_(list, mail.subject, mail.text, [], 'incoming', 'Вхідний контроль', mail.html)) {
+    throw fail_('MAIL_FAILED', 'Лист складу не пішов (квота пошти або збій) — див. «Журнал_подій»');
+  }
+  const at = now_();
+  const h = f.r.h;
+  if (h['Склад повідомлено'] !== undefined) sheet.getRange(f.r.row, h['Склад повідомлено'] + 1).setValue(at);
+  if (h['Склад повідомив'] !== undefined) sheet.getRange(f.r.row, h['Склад повідомив'] + 1).setValue(session.journalName);
+  receivingBump_();
+  logEvent_('info', 'warehouse.notified', { actor: session.name, device: data.deviceId, section: 'incoming',
+    details: id + ': ' + (f.sum.supplier || '—') + ', № ' + (f.sum.docNum || '—') + ', позицій ' + positions.length + ', адрес ' + list.length + (f.sum.warehouseAt ? ' (повторно, перший лист ' + f.sum.warehouseAt + ')' : '') });
+  return { result: 'success', version: CODE_VERSION, sentAt: at, sentBy: session.journalName, recipients: list.length, link: link, again: !!f.sum.warehouseAt };
+}
+
+/** Мілісекунди з клітинки «Дата запису» (Date або «дд.мм.рррр гг:хх[:сс]»). */
+function cellMs_(v) {
+  if (Object.prototype.toString.call(v) === '[object Date]') return isNaN(v.getTime()) ? 0 : sheetDate_(v).getTime();
+  const m = String(v || '').match(/^(\d{2})\.(\d{2})\.(\d{4})(?:[ ,]+(\d{2}):(\d{2})(?::(\d{2}))?)?/);
+  if (!m) return 0;
+  return new Date(+m[3], +m[2] - 1, +m[1], +(m[4] || 0), +(m[5] || 0), +(m[6] || 0)).getTime();
+}
+/** Незавершені приймання (не тестові) — для сторінки «Приймання». */
+function receivingDrafts_() {
+  const sheet = dataSpreadsheet_().getSheetByName(DRAFTS_SHEET);
+  const out = [];
+  draftRows_(sheet).forEach(function (r) {
+    const sum = draftSummary_(r);
+    if (!sum.id || sum.test) return;
+    let st = null;
+    try { st = draftStateOf_(r); } catch (e) { st = null; }
+    if (!st) return;
+    const inv = st.invoice && st.invoice.info ? st.invoice.info : {};
+    const positions = receivingPositionsFromState_(st);
+    out.push({ id: sum.id, status: 'progress', supplier: sum.supplier || str2_(inv['постачальник']), docNum: sum.docNum || str2_(inv['номер']), docDate: str2_(inv['дата']),
+               controller: sum.createdBy, updatedBy: sum.updatedBy, time: humanDateTime_(st.header && st.header.datetime), startedMs: sum.createdMs, updatedMs: sum.updatedMs,
+               sortMs: sum.updatedMs || sum.createdMs, warehouseAt: sum.warehouseAt, warehouseBy: sum.warehouseBy, transport: str2_(st.transport && st.transport.check),
+               positions: positions, decided: positions.filter(function (p) { return p.decision; }).length });
+  });
+  return out;
+}
+/** Записані приймання за останні days днів, згруповані за «ID приймання». */
+function receivingJournal_(days) {
+  const sheet = dataSpreadsheet_().getSheetByName(INCOMING_SHEET);
+  if (!sheet || sheet.getLastRow() < 2) return [];
+  const h = headerIndex_(sheet);
+  const last = sheet.getLastRow(), first = Math.max(2, last - RECEIVING_SCAN_ROWS + 1);
+  const values = sheet.getRange(first, 1, last - first + 1, sheet.getLastColumn()).getValues();
+  const g = function (r, name) { const i = h[name]; return i === undefined ? '' : cellStr_(r[i]).trim(); };
+  const cutoff = Date.now() - days * 86400000;
+  const map = {}, order = [];
+  values.forEach(function (r, i) {
+    const ms = cellMs_(r[h['Дата запису']]);
+    if (ms && ms < cutoff) return;
+    const rid = g(r, 'recordId');
+    const id = g(r, 'ID приймання') || rid || ('row-' + (first + i));
+    if (!map[id]) {
+      map[id] = { id: id, status: '', supplier: g(r, 'Постачальник'), docNum: g(r, '№ Документа'), docDate: '', controller: g(r, 'Контролер'), time: g(r, 'Час'),
+                  writtenMs: ms, sortMs: ms, warehouseAt: g(r, 'Склад повідомлено'), transport: g(r, 'Транспорт'), positions: [] };
+      order.push(id);
+    }
+    const flags = [];
+    RECEIVING_CHECKS.forEach(function (c) { if (g(r, c[0]).indexOf('❌') === 0) flags.push(c[1] + ' ❌'); });
+    if (g(r, 'Звірка документів ШІ').indexOf('❌') === 0) flags.push('ШІ: ' + trimText_(g(r, 'Звірка документів ШІ').replace(/^❌\s*/, ''), 80));
+    if (g(r, 'Перевірка з накладною').indexOf('⚠️') === 0) flags.push('накладна ⚠️');
+    const dec = g(r, 'Рішення');
+    map[id].positions.push({ n: map[id].positions.length + 1, recordId: rid, product: g(r, 'Товар'), category: g(r, 'Категорія'), categoryLabel: CATEGORY_LABELS[g(r, 'Категорія')] || '',
+      batch: g(r, 'Партія'), quantity: g(r, 'Кількість'), decision: decisionKey_(dec), decisionText: dec,
+      condition: g(r, 'Умова'), conditionDue: g(r, 'Термін умови'), conditionClosed: g(r, 'Умову закрито'), flags: flags });
+  });
+  return order.map(function (id) { const a = map[id]; a.status = receivingStatus_(a.positions, false); a.decided = a.positions.filter(function (p) { return p.decision; }).length; return a; });
+}
+/** Кеш списку приймань живе RECEIVING_CACHE_SEC; будь-яка зміна (запис, незавершене, умова, лист складу) його знецінює. */
+function receivingGen_(cache) { return String(cache.get('receiving_gen') || '0'); }
+function receivingBump_() {
+  try { const c = CacheService.getScriptCache(); c.put('receiving_gen', String((Number(receivingGen_(c)) || 0) + 1), 21600); } catch (e) { /* без кешу — нічого знецінювати */ }
+}
+function handleListReceiving_(data) {
+  requireIncoming_();
+  const days = Math.min(RECEIVING_DAYS_MAX, Math.max(1, parseInt(data.days, 10) || RECEIVING_DAYS_DEFAULT));
+  let cache = null, cacheKey = '';
+  try { cache = CacheService.getScriptCache(); cacheKey = 'receiving_' + receivingGen_(cache) + '_' + days; const hit = cache.get(cacheKey); if (hit) return JSON.parse(hit); } catch (e) { cache = null; }
+  const items = receivingDrafts_().concat(receivingJournal_(days))
+    .sort(function (a, b) { return (b.status === 'progress' ? 1 : 0) - (a.status === 'progress' ? 1 : 0) || (b.sortMs || 0) - (a.sortMs || 0); });
+  const out = { result: 'success', version: CODE_VERSION, items: items, days: days, generatedMs: Date.now(), refreshSec: 30 };
+  if (cache) { try { const txt = JSON.stringify(out); if (txt.length < 95000) cache.put(cacheKey, txt, RECEIVING_CACHE_SEC); } catch (e) { /* без кешу */ } }
+  return out;
 }

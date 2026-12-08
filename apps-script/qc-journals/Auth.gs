@@ -8,7 +8,7 @@
 //
 //  ЦЕЙ ФАЙЛ ОДНАКОВИЙ У ВСІХ ТРЬОХ ПРОЄКТАХ.
 // =========================================================================
-const FILE_VERSION_AUTH = '3.5.0';   // версія цього файлу; /exec і selfTest() звіряють усі файли з CODE_VERSION
+const FILE_VERSION_AUTH = '3.6.0';   // версія цього файлу; /exec і selfTest() звіряють усі файли з CODE_VERSION
 
 /**
  * Джерело: аркуш «_REF_Employees» таблиці gw-ref (окремий файл).
@@ -43,9 +43,12 @@ const ATTEMPT_WINDOW_SECONDS = 300;
  * скасування записів або окреме право на вивантаження історії.
  */
 const ROLE_PERMISSIONS = {
-  'qc.use':   ['writeJournal', 'readHistory'],
-  'qc.admin': ['writeJournal', 'readHistory'],
-  'admin':    ['writeJournal', 'readHistory']
+  'qc.use':   ['writeJournal', 'readHistory', 'viewReceiving'],
+  'qc.admin': ['writeJournal', 'readHistory', 'viewReceiving'],
+  'admin':    ['writeJournal', 'readHistory', 'viewReceiving'],
+  // Склад (3.6.0): лише сторінка «Приймання» — стан приймань і внутрішні номери партій.
+  // Роль ставиться в gw-ref («ролі додатково» або посада); писати в журнали вона не дає.
+  'wh.view':  ['viewReceiving']
 };
 
 // =========================================================================
