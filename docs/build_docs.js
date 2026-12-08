@@ -35,7 +35,25 @@ const env = makeEnv({ books: fx.books(), props: [['AUTH_SECRET', fx.SECRET], ['G
   sections: ['incoming', 'checklist', 'packing', 'labeling', 'hvo_control', 'sauce_boiling', 'cleaning'], serveHistory: true });
 const book = env.SpreadsheetApp.openById(fx.DATA_ID);
 const inc = book.getSheetByName('Вхідний контроль');
-inc.appendRow([fx.stamp(1, 10, 0), fx.stamp(1, 10, 0).slice(0, 16).replace(' ', ', '), 'Ісаченко Н.В.', 'ПП «ОЧІМ»', '5235', 'ADD-D-001 Антиоксидант', 'raw', '6337', '1 кг', '', '', '✅', '✅', '✅', '✅', '✅', '', '']);
+// журнал як у житті: колонки сервера додаємо заздалегідь, щоб рядки мали рішення
+['recordId', 'emp_id', 'Фото накладної', 'Фото документа якості', 'Фото маркування', 'Фото контрольних точок', 'ID накладної', 'Перевірка з накладною',
+  'Звірка документів ШІ', 'Партія виробника (ШІ)', 'Дата виробництва (ШІ)', 'Придатний до (ШІ)', 'ID приймання', 'Правки контролера', 'Лист', 'Рішення', 'Умова', 'Термін умови', 'Умову закрито', 'Залишок терміну', 'Інші документи', 'Склад повідомлено']
+  .forEach(n => env.ensureColumn_(inc, n));          // через сервер, щоб мок розширив сітку аркуша
+const hx = n => inc.rows[0].indexOf(n);
+const jrow = (o) => { const r = new Array(inc.rows[0].length).fill(''); Object.keys(o).forEach(k => { if (hx(k) !== -1) r[hx(k)] = o[k]; }); inc.rows.push(r); };
+const tm = (d, h, m) => fx.stamp(d, h, m).slice(0, 16).replace(' ', ', ');
+inc.rows.splice(1, 1);                                   // фікстурний рядок без рішення прибираємо
+jrow({ 'Дата запису': fx.stamp(1, 17, 27), 'Час': tm(1, 17, 23), 'Контролер': 'Ісаченко Н.В.', 'Постачальник': 'ТОВАРИСТВО З ОБМЕЖЕНОЮ ВІДПОВІДАЛЬНІСТЮ "АЗЕЛІС УКРАЇНА"', '№ Документа': 'РН-0001480',
+  'Товар': 'STB-D-007 Крохмаль модифікований Clearam CH 30 20 (арт 20465)', 'Категорія': 'raw', 'Партія': '6652', 'Кількість': '1000 кг', 'Транспорт': '✅ Відповідає', 'Пакування': '✅ Ціле', 'Маркування': '✅ Відповідає', 'Документи': '✅ Наявні/ОК', 'Органолептика': '✅ Відповідає',
+  'recordId': 'acc-az1/1', 'ID приймання': 'acc-az1', 'Рішення': '✅ Прийнято', 'Перевірка з накладною': '✅ (рядок 1)', 'Звірка документів ШІ': '✅ Збігається' });
+[['2014 Пляшка ПЕТ 1000 мл Bonsai Premium (арт 02014)', '10080 шт', '❌ дата виробництва: маркування — 03.04.2012 / поле «Вироблено» — 03.12.2026'], ['2020 Пляшка ПЕТ 300 мл SALATERIA (арт 02020)', '4364 шт', '✅ Збігається'], ['2026 Пляшка ПЕТ 890 мл Bonsai (арт 02026)', '1833 шт', '✅ Збігається']].forEach(([t, q, ai], i) =>
+  jrow({ 'Дата запису': fx.stamp(1, 18, 6), 'Час': tm(1, 17, 58), 'Контролер': 'Ісаченко Н.В.', 'Постачальник': 'ПП Очім', '№ Документа': '5235', 'Товар': t, 'Категорія': 'packaging', 'Партія': fx.stamp(1, 0, 0).slice(0, 10), 'Кількість': q,
+    'Транспорт': '✅ Відповідає', 'Пакування': '✅ Ціле', 'Маркування': '✅ Відповідає', 'Документи': '✅ Наявні/ОК', 'Органолептика': '✅ Відповідає', 'recordId': 'acc-ochim/' + (i + 1), 'ID приймання': 'acc-ochim', 'Рішення': '✅ Прийнято', 'Звірка документів ШІ': ai }));
+jrow({ 'Дата запису': fx.stamp(1, 17, 56), 'Час': tm(1, 17, 52), 'Контролер': 'Ісаченко Н.В.', 'Постачальник': 'Пласті-Пак', '№ Документа': '1887', 'Товар': '2010 Пляшка ПЕТ 1000 мл Фудлайн (арт 02010)', 'Категорія': 'packaging', 'Партія': fx.stamp(1, 0, 0).slice(0, 10), 'Кількість': '6048 шт',
+  'Транспорт': '✅ Відповідає', 'Пакування': '✅ Ціле', 'Маркування': '✅ Відповідає', 'Документи': '✅ Наявні/ОК', 'Органолептика': '✅ Відповідає', 'recordId': 'acc-plast/1', 'ID приймання': 'acc-plast', 'Рішення': '✅ Прийнято', 'Звірка документів ШІ': '✅ Збігається' });
+jrow({ 'Дата запису': fx.stamp(2, 11, 40), 'Час': tm(2, 11, 20), 'Контролер': 'Соботович Л.М.', 'Постачальник': 'ТОВ «Солодкий Дім»', '№ Документа': 'СД-4471', 'Товар': 'ADD-D-001 Антиоксидант', 'Категорія': 'raw', 'Партія': '6651', 'Кількість': '25 кг',
+  'Транспорт': '✅ Відповідає', 'Пакування': '✅ Ціле', 'Маркування': '✅ Відповідає', 'Документи': '❌ Відсутні/Не коректні', 'Органолептика': '✅ Відповідає', 'recordId': 'acc-cond/1', 'ID приймання': 'acc-cond', 'Рішення': '⚠️ Прийнято умовно',
+  'Умова': 'очікується документ якості', 'Термін умови': fx.stamp(-1, 0, 0).slice(0, 10), 'Звірка документів ШІ': '❌ документ якості відсутній' });
 const wh = book.insertSheet('email склад'); wh.rows.push(['email складу'], ['sklad@example.com']);
 
 const srv = http.createServer((req, res) => {
@@ -78,11 +96,13 @@ const srv = http.createServer((req, res) => {
 
   // ---------- вхідний контроль ----------
   await page.goto('http://localhost:8797/QC_Incoming_Control.html', { waitUntil: 'domcontentloaded' }); await wait(500);
-  await page.fill('#qcLoginPin', '7777'); await page.click('#qcLoginBtn'); await wait(900);
+  await page.fill('#qcLoginPin', '0000'); await page.click('#qcLoginBtn'); await wait(900);     // Соботович Л.М.
   await page.click('.cp-opts[data-cp="transport"] button.pass'); await wait(100);
   await shoot('#inv-photo');
   await until(page, () => document.querySelectorAll('#positions .pos').length === 2);
-  await until(page, () => S.positions[0].batchReserved && S.positions[1].batchReserved);
+  const resOk = await until(page, () => S.positions[0].batchReserved && S.positions[1].batchReserved);
+  if (!resOk) { console.log('резерв не відбувся:', JSON.stringify(await page.evaluate(() => ({ pos: S.positions.map(p => [p.category, p.product, p.batch, !!p.batchReserved]), rev: S.serverRev, dirty: S.dirty, hint: document.getElementById('whHint').textContent }))),
+    JSON.stringify(env.__state.logs.slice(-5))); process.exit(2); }
   await page.evaluate(() => { document.getElementById('draftsBadge').textContent = '1'; document.getElementById('draftsBtn').classList.remove('zero'); document.getElementById('pendBadge').textContent = '2'; document.getElementById('pendBtn').classList.remove('zero'); });
   await page.evaluate(() => window.scrollTo(0, 0)); await wait(300);
   await snap(page, 'header_chips.png', { clip: { x: 0, y: 0, width: 390, height: 150 } });
@@ -108,20 +128,21 @@ const srv = http.createServer((req, res) => {
     '<div style="border-bottom:1px solid #e2e8f0;padding:12px 16px;font-size:13px;color:#475569"><div style="font-size:15px;color:#0f172a;font-weight:bold;margin-bottom:4px">' + m.subject + '</div>' +
     '<div><b>Від:</b> QC Вхідний контроль · <b>Кому:</b> склад</div></div><div style="padding:14px 16px">' + m.htmlBody.replace(/href="[^"]*"/, 'href="#"') + '</div></body></html>');
   await mailPage.waitForTimeout(300);
-  const mh = await mailPage.evaluate(() => document.body.scrollHeight);
+  const mh = await mailPage.evaluate(() => { let b = 0; document.querySelectorAll('body *').forEach(e => { const r = e.getBoundingClientRect(); if (r.height && r.bottom > b) b = r.bottom; }); return Math.ceil(b) + 14; });
   await snap(mailPage, 'mail.png', { clip: { x: 0, y: 0, width: 640, height: Math.min(mh, 560) } });
 
-  // ---------- сторінка «Приймання» — комірник ----------
-  const ctx2 = await browser.newContext(phone);
+  // ---------- сторінка «Приймання» — комірник, екран компʼютера ----------
+  const ctx2 = await browser.newContext({ viewport: { width: 1280, height: 900 }, deviceScaleFactor: 2 });
   await ctx2.route('**/*', handler);
   const board = await ctx2.newPage();
   await board.goto('http://localhost:8797/QC_Receiving_Board.html#' + encodeURIComponent(accId), { waitUntil: 'domcontentloaded' }); await board.waitForTimeout(500);
-  await snap(board, 'login.png', { clip: { x: 0, y: 0, width: 390, height: 520 } });
+  const lb = await board.evaluate(() => { const r = document.querySelector('#qcLogin > div').getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; });
+  await snap(board, 'login_desktop.png', { clip: { x: lb.x - 48, y: lb.y - 40, width: lb.w + 96, height: lb.h + 80 } });
   await board.fill('#qcLoginPin', '4444'); await board.click('#qcLoginBtn');
   await until(board, () => document.querySelectorAll('#list .acc').length >= 1);
   await board.waitForTimeout(400);
   await board.evaluate(() => { document.querySelector('#list .acc').classList.remove('flash'); window.scrollTo(0, 0); });
-  await snap(board, 'board_progress.png', { clip: { x: 0, y: 0, width: 390, height: 600 } });
+  await snap(board, 'board_desktop_progress.png', { clip: { x: 0, y: 0, width: 1280, height: 560 } });
 
   // ---------- контролер завершує ----------
   await shoot(card(1) + ' [data-strip="marking"] input'); await wait(300); await shoot(card(1) + ' [data-strip="docs"] input'); await wait(300);
@@ -141,7 +162,7 @@ const srv = http.createServer((req, res) => {
   await board.evaluate(() => load());
   await until(board, id => { const el = document.getElementById('acc-' + id); return !!el && /Умовно/.test(el.querySelector('.status').textContent); }, accId);
   await board.waitForTimeout(300); await board.evaluate(() => window.scrollTo(0, 0));
-  await snap(board, 'board_done.png', { clip: { x: 0, y: 0, width: 390, height: 600 } });
+  await snap(board, 'board_desktop_done.png', { clip: { x: 0, y: 0, width: 1280, height: 600 } });
   await browser.close();
 
   // ---------- PDF ----------

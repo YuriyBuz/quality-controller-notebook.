@@ -4,80 +4,83 @@
 <meta charset="UTF-8">
 <title>Приймання сировини — памʼятка для складу</title>
 <style>
-@page { size: A4; margin: 10mm 11mm 8mm 11mm; }
+@page { size: A4; margin: 9mm 11mm 8mm 11mm; }
 html, body { margin: 0; padding: 0; }
-body { font-family: 'DejaVu Sans', 'Liberation Sans', Arial, sans-serif; color: #0f172a; font-size: 9.1pt; line-height: 1.32; }
+body { font-family: 'DejaVu Sans', 'Liberation Sans', Arial, sans-serif; color: #0f172a; font-size: 9pt; line-height: 1.3; }
 * { box-sizing: border-box; }
-.top { display: flex; align-items: flex-end; justify-content: space-between; border-bottom: 2.5px solid #0A62C4; padding-bottom: 5px; margin-bottom: 8px; }
-h1 { font-size: 17pt; margin: 0; letter-spacing: .01em; }
-.sub { color: #475569; font-size: 9pt; margin-top: 2px; }
-.tag { font-size: 8pt; color: #0A62C4; font-weight: bold; text-transform: uppercase; letter-spacing: .12em; text-align: right; }
-.cols { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 7mm; }
-.col h2 { font-size: 11pt; margin: 0 0 4px; display: flex; align-items: center; gap: 6px; }
-.col h2 .n { display: inline-flex; width: 20px; height: 20px; border-radius: 50%; background: #0A62C4; color: #fff; align-items: center; justify-content: center; font-size: 10pt; flex-shrink: 0; }
+.band { display: flex; align-items: center; gap: 5mm; background: linear-gradient(90deg, #0b1a2e 0%, #0f2d4a 60%, #0a62c4 100%); color: #fff; border-radius: 10px; padding: 4mm 6mm; }
+.logo { width: 16mm; height: 16mm; background: #fff; border-radius: 50%; flex-shrink: 0; display: flex; align-items: center; justify-content: center; }
+.logo img { width: 12.5mm; height: 12.5mm; object-fit: contain; display: block; }
+.band h1 { font-size: 15pt; margin: 0 0 2px; line-height: 1.15; }
+.band .sub { font-size: 9.2pt; color: #cfe3ff; }
+.band .tag { margin-left: auto; text-align: right; font-size: 8pt; letter-spacing: .12em; text-transform: uppercase; color: #9fd5ff; border-left: 1px solid rgba(255,255,255,.25); padding-left: 5mm; line-height: 1.5; white-space: nowrap; }
+.band .tag b { display: block; color: #fff; font-size: 9pt; letter-spacing: .06em; }
+.row { display: grid; grid-template-columns: 1fr 1fr; gap: 7mm; margin-top: 4mm; }
+h2 { font-size: 11.5pt; margin: 0 0 4px; display: flex; align-items: center; gap: 6px; }
+h2 .n { display: inline-flex; width: 21px; height: 21px; border-radius: 50%; background: #0A62C4; color: #fff; align-items: center; justify-content: center; font-size: 10pt; flex-shrink: 0; }
 .shot { border: 1px solid #cbd5e1; border-radius: 8px; overflow: hidden; background: #fff; margin: 4px 0 5px; box-shadow: 0 1px 3px rgba(15,23,42,.12); }
 .shot img { display: block; width: 100%; }
-.shot.phone { width: 70%; margin-left: auto; margin-right: auto; border-radius: 12px; border-width: 2px; border-color: #334155; }
+.shot.wide { margin-top: 3.5mm; border-radius: 10px; border-width: 1.5px; border-color: #334155; }
+.cap { font-size: 8.2pt; color: #475569; margin: 2px 0 0 1px; }
 ul { margin: 0; padding-left: 14px; }
 li { margin: 0 0 3px; }
 b.k { color: #0A62C4; }
 .batch { font-family: 'DejaVu Sans Mono', monospace; font-weight: bold; background: #e0f2f1; padding: 0 4px; border-radius: 3px; }
-.legend { margin-top: 4mm; display: grid; grid-template-columns: 1.15fr 1fr 1fr 1fr 1fr; gap: 4mm; }
-.st { border: 1.5px solid; border-radius: 9px; padding: 6px 8px; min-height: 0; }
-.st .h { font-weight: bold; font-size: 10pt; margin-bottom: 3px; white-space: nowrap; }
+.steps { counter-reset: s; list-style: none; padding: 0; margin: 2px 0 0; }
+.steps li { counter-increment: s; position: relative; padding-left: 20px; margin-bottom: 4px; }
+.steps li::before { content: counter(s); position: absolute; left: 0; top: 1px; width: 15px; height: 15px; border-radius: 50%; background: #e0f2f1; color: #0B7047; font-size: 8pt; font-weight: bold; display: flex; align-items: center; justify-content: center; }
+.legend { margin-top: 3mm; display: grid; grid-template-columns: 1.1fr 1fr 1.15fr 1fr 1fr; gap: 3.5mm; }
+.st { border: 1.5px solid; border-radius: 9px; padding: 5px 8px; }
+.st .h { font-weight: bold; font-size: 10pt; margin-bottom: 2px; white-space: nowrap; }
 .st.progress { border-color: #0A62C4; background: #eaf3fd; } .st.progress .h { color: #0A62C4; }
 .st.accepted { border-color: #0B7047; background: #e7f6ef; } .st.accepted .h { color: #0B7047; }
 .st.conditional { border-color: #9A5B00; background: #fdf3e2; } .st.conditional .h { color: #9A5B00; }
 .st.returned { border-color: #C01741; background: #fde8ec; } .st.returned .h { color: #C01741; }
 .st.mixed { border-color: #64748b; background: #f1f5f9; } .st.mixed .h { color: #334155; }
 .st p { margin: 0; font-size: 8.3pt; }
-.foot { margin-top: 4mm; border-top: 1px solid #cbd5e1; padding-top: 5px; display: flex; justify-content: space-between; gap: 10mm; font-size: 8.4pt; color: #475569; }
+.foot { margin-top: 4mm; border-top: 1px solid #cbd5e1; padding-top: 4px; font-size: 8.4pt; color: #475569; }
 .foot b { color: #0f172a; }
-.url { font-family: 'DejaVu Sans Mono', monospace; font-size: 8pt; word-break: break-all; }
 </style>
 </head>
 <body>
-<div class="top">
+<div class="band">
+  <div class="logo"><img src="../../icon-512.png" alt=""></div>
   <div>
-    <h1>Приймання сировини: лист і сторінка стану для складу</h1>
-    <div class="sub">Як дізнатись номер партії ще до кінця перевірки якості — і де побачити, прийнято товар чи ні</div>
+    <h1>Приймання сировини: лист і стан перевірки для складу</h1>
+    <div class="sub">Номер партії — одразу після приїзду машини; рішення QC по кожній позиції — на сторінці «Приймання»</div>
   </div>
-  <div class="tag">Цифровий блокнот QC<br>памʼятка складу · 3.6</div>
+  <div class="tag"><b>Foodline Production</b>Цифровий блокнот QC<br>памʼятка складу · 3.6</div>
 </div>
 
-<div class="cols">
-  <div class="col">
-    <h2><span class="n">1</span>Лист «📦 Партії»</h2>
+<div class="row">
+  <div>
+    <h2><span class="n">1</span>Приходить лист «📦 Партії»</h2>
     <div class="shot"><img src="../img/mail.png" alt="Лист складу"></div>
     <ul>
-      <li>Лист надсилає контролер якості, щойно машина приїхала, а накладну розпізнано — <b>задовго до кінця перевірки</b>.</li>
+      <li>Лист надсилає контролер якості, щойно накладну розпізнано — <b>задовго до кінця перевірки</b>.</li>
       <li>У листі: хто приймає, дата й час, постачальник, № документа, позиції з кількістю і <b class="k">Партія внутр.</b></li>
-      <li><span class="batch">6338</span> — внутрішній номер партії. Він уже <b>остаточний</b>: цим номером маркуйте товар, у журналі QC буде той самий.</li>
-      <li>«Приймання QC триває» в темі означає: рішення (прийнято чи ні) ще немає.</li>
+      <li><span class="batch">6654</span> — внутрішній номер партії. Він уже <b>остаточний</b>: цим номером маркуйте товар, у журналі QC буде той самий.</li>
+      <li>У темі «приймання QC триває» — рішення (прийнято чи ні) ще немає.</li>
     </ul>
   </div>
-
-  <div class="col">
-    <h2><span class="n">2</span>Сторінка стану</h2>
-    <div class="shot phone"><img src="../img/board_progress.png" alt="Сторінка Приймання"></div>
+  <div>
+    <h2><span class="n">2</span>Відкрийте стан приймання</h2>
+    <ol class="steps">
+      <li>У листі натисніть <b>«Відкрити стан приймання»</b> — відкриється сторінка «Приймання» одразу на потрібній картці.</li>
+      <li>Перший раз сторінка попросить <b>ваш особистий PIN</b> (його видає адміністратор блокнота). Далі на цьому пристрої вхід не питають.</li>
+      <li>Сторінка <b>оновлюється сама</b> кожні 30 секунд. Зверху — «Сьогодні / 7 днів / 30 днів» і пошук: постачальник, товар, № партії, № документа.</li>
+      <li>У картці: хто приймає, коли почато, транспорт, і по кожній позиції — кількість, партія внутр., <b>рішення QC</b>. Червоні позначки біля товару — зауваження контролера.</li>
+    </ol>
+    <h2 style="margin-top:6px"><span class="n">3</span>Дивіться рішення по позиціях</h2>
     <ul>
-      <li>Кнопка <b>«Відкрити стан приймання»</b> у листі веде на сторінку «Приймання» прямо на потрібну картку.</li>
-      <li>Перший раз сторінка попросить <b>ваш особистий PIN</b> (його видає адміністратор блокнота). Далі на цьому телефоні вхід не питають.</li>
-      <li>Сторінка <b>оновлюється сама</b> кожні 30 секунд — перезавантажувати не треба.</li>
-      <li>Зверху — «Сьогодні / 7 днів / 30 днів» і пошук: постачальник, товар, № партії, № документа.</li>
-    </ul>
-  </div>
-
-  <div class="col">
-    <h2><span class="n">3</span>Рішення QC</h2>
-    <div class="shot phone"><img src="../img/board_done.png" alt="Стан після рішення QC"></div>
-    <ul>
-      <li>У кожної позиції своє рішення QC — дивіться колонку <b>«Рішення QC»</b>, а не лише стан картки.</li>
+      <li>Рішення стоїть <b>біля кожної позиції</b>, а не лише в заголовку картки — в одному прийманні вони можуть різнитись.</li>
       <li>Для умовного приймання написано, <b>чого чекаємо і до якого числа</b>; коли умову закрито — коли і як.</li>
-      <li>Червоні позначки біля товару (пакування ❌, документи ❌) — зауваження контролера.</li>
     </ul>
   </div>
 </div>
+
+<div class="shot wide"><img src="../img/board_desktop_progress.png" alt="Сторінка Приймання"></div>
+<div class="cap">Сторінка «Приймання»: зверху — приймання, що триває (номери партій уже остаточні), нижче — завершені з рішенням QC по кожній позиції.</div>
 
 <div class="legend">
   <div class="st progress"><div class="h">● Триває</div><p>Контролер ще перевіряє. Номери партій уже остаточні, рішення ще немає.</p></div>
@@ -87,9 +90,6 @@ b.k { color: #0A62C4; }
   <div class="st mixed"><div class="h">⚠️ Частково</div><p>По позиціях рішення різні — дивіться кожну позицію окремо.</p></div>
 </div>
 
-<div class="foot">
-  <div><b>Питання по прийманню</b> — до контролера якості, який його веде (його імʼя є в листі і на картці).<br>Стан на сторінці — той самий, що бачить лабораторія; окремого підтвердження чекати не треба.</div>
-  <div style="text-align:right;max-width:62mm"><b>Сторінка «Приймання»</b><br><span class="url">yuriybuz.github.io/quality-controller-notebook./QC_Receiving_Board.html</span></div>
-</div>
+<div class="foot"><b>Питання по прийманню</b> — до контролера якості, який його веде (його імʼя є в листі й на картці). Стан на сторінці — той самий, що бачить лабораторія; окремого підтвердження чекати не треба.</div>
 </body>
 </html>

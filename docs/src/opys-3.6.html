@@ -8,8 +8,13 @@
 html, body { margin: 0; padding: 0; }
 body { font-family: 'DejaVu Sans', 'Liberation Sans', Arial, sans-serif; color: #0f172a; font-size: 9.8pt; line-height: 1.42; }
 * { box-sizing: border-box; }
-h1 { font-size: 20pt; margin: 0 0 2px; }
-.sub { color: #475569; font-size: 10pt; margin-bottom: 10px; }
+.band { display: flex; align-items: center; gap: 6mm; background: linear-gradient(90deg, #0b1a2e 0%, #0f2d4a 60%, #0a62c4 100%); color: #fff; border-radius: 10px; padding: 5mm 6mm; margin-bottom: 8px; }
+.logo { width: 17mm; height: 17mm; background: #fff; border-radius: 50%; flex-shrink: 0; display: flex; align-items: center; justify-content: center; }
+.logo img { width: 13mm; height: 13mm; object-fit: contain; display: block; }
+.band h1 { font-size: 16pt; margin: 0 0 3px; line-height: 1.15; color: #fff; }
+.band .sub { font-size: 9.2pt; color: #cfe3ff; margin: 0; }
+.band .tag { margin-left: auto; text-align: right; font-size: 8pt; letter-spacing: .12em; text-transform: uppercase; color: #9fd5ff; border-left: 1px solid rgba(255,255,255,.25); padding-left: 5mm; line-height: 1.5; white-space: nowrap; }
+.band .tag b { display: block; color: #fff; font-size: 9pt; letter-spacing: .06em; }
 h2 { font-size: 13pt; margin: 16px 0 6px; padding-bottom: 3px; border-bottom: 2px solid #0A62C4; page-break-after: avoid; }
 h3 { font-size: 10.8pt; margin: 10px 0 4px; page-break-after: avoid; }
 p { margin: 0 0 6px; }
@@ -48,8 +53,14 @@ code, .mono { font-family: 'DejaVu Sans Mono', monospace; font-size: 8.8pt; }
 </head>
 <body>
 
-<h1>Вхідний контроль сировини — як працює блок 3.6</h1>
-<div class="sub">Цифровий блокнот QC · сторінки <span class="mono">QC_Incoming_Control.html</span> і <span class="mono">QC_Receiving_Board.html</span>, бекенд qc-journals 3.6 (акаунт 1) · грудень 2026</div>
+<div class="band">
+  <div class="logo"><img src="../../icon-512.png" alt=""></div>
+  <div>
+    <h1>Вхідний контроль сировини — версія 3.6</h1>
+    <div class="sub">Як працює, обмеження, ризики · Цифровий блокнот QC · сторінки <span class="mono">QC_Incoming_Control.html</span> і <span class="mono">QC_Receiving_Board.html</span>, бекенд qc-journals 3.6 (акаунт 1) · грудень 2026</div>
+  </div>
+  <div class="tag"><b>Foodline Production</b>опис системи<br>для керівництва й лабораторії</div>
+</div>
 
 <div class="box">
 <b>Коротко.</b> Контролер фотографує накладну, маркування й документи на планшеті; ШІ (Gemini) розпізнає накладну, підбирає товари з довідника і звіряє документи; сервер
@@ -124,6 +135,7 @@ code, .mono { font-family: 'DejaVu Sans Mono', monospace; font-size: 8.8pt; }
 </div>
 
 <h2>3. Склад: лист і сторінка «Приймання»</h2>
+<div class="fig"><div class="shot"><img src="../img/board_desktop_done.png" alt=""></div><div class="cap">Сторінка «Приймання» на екрані складу після запису: рішення по кожній позиції, умовне приймання з терміном, завершені приймання нижче. Вхід — особистий PIN.</div></div>
 <div class="two">
 <div>
 <h3>Лист «📦 Партії на склад»</h3>
@@ -146,11 +158,6 @@ code, .mono { font-family: 'DejaVu Sans Mono', monospace; font-size: 8.8pt; }
 <div>
   <div class="fig"><div class="shot"><img src="../img/mail.png" alt=""></div><div class="cap">Лист складу.</div></div>
 </div>
-</div>
-<div class="fig three">
-  <div><div class="shot" style="max-width:37mm;margin:0 auto"><img src="../img/login.png" alt=""></div><div class="cap" style="text-align:center">Вхід на сторінку — особистий PIN.</div></div>
-  <div><div class="shot" style="max-width:37mm;margin:0 auto"><img src="../img/board_progress.png" alt=""></div><div class="cap" style="text-align:center">Приймання триває: номери вже остаточні.</div></div>
-  <div><div class="shot" style="max-width:37mm;margin:0 auto"><img src="../img/board_done.png" alt=""></div><div class="cap" style="text-align:center">Після запису: рішення по кожній позиції.</div></div>
 </div>
 
 <h2>4. Незавершені приймання і умовне приймання</h2>
