@@ -9,7 +9,7 @@
 //  і import_data.html читають їх за номером. Нові колонки (recordId,
 //  emp_id) дописуються В КІНЕЦЬ і створюються самі при першому запису.
 // =========================================================================
-const FILE_VERSION_CODE = '3.6.0';   // версія цього файлу; /exec і selfTest() звіряють усі файли з CODE_VERSION
+const FILE_VERSION_CODE = '3.6.1';   // версія цього файлу; /exec і selfTest() звіряють усі файли з CODE_VERSION
 const ZONE_MAX_PHOTOS = 3;        // чек-лист: фото на одну зону санстану
 
 // -------------------------------------------------------------------------
@@ -132,7 +132,7 @@ function doPost(e) {
     const code = (error && error.code) || 'ERROR';
     logEvent_(code === 'AUTH' || code === 'FORBIDDEN' ? 'access' : 'error', 'doPost.failed', {
       details: ((error && error.stack) || String(error)) + ' | запит: ' +
-               trimText_(e && e.postData ? e.postData.contents : '(немає)', 300)
+               trimText_(redactRequest_(e && e.postData ? e.postData.contents : '(немає)'), 300)
     });
     return json({
       result: 'error',
@@ -490,6 +490,13 @@ function normalizeFiles_(data) {
  * Шукаємо саме за назвою, а не за кількістю колонок: у «Етикетуванні»
  * після «Фото» лишилися порожні колонки, і рахунок дав би не те місце.
  */
+/** Тіло запиту для журналу подій — без токена сесії, PIN і фото (3.6.1: токен не має лежати в таблиці). */
+function redactRequest_(text) {
+  return String(text || '')
+    .replace(/"(token|pin|secret)"\s*:\s*"[^"]*"/g, '"$1":"…"')
+    .replace(/"data"\s*:\s*"data:[^"]{0,40}[^"]*"/g, '"data":"…"');
+}
+
 function ensureColumn_(sheet, name) {
   const lastCol = Math.max(1, sheet.getLastColumn());
   const headers = sheet.getRange(1, 1, 1, lastCol).getValues()[0];

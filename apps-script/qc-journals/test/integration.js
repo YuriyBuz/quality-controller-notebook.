@@ -1479,6 +1479,11 @@ group('X. 3.6.0: резерв партій для складу, лист «📦 
   ok('X10 тестове приймання: без резерву, складу не надсилається, у списку приймань його немає', stt.result === 'success' && !Object.keys(stt.batches || {}).length && env.__post({ action: 'notifyWarehouse', token: tokA, deviceId: 'tab-1', id: 'acc-t' }).code === 'BAD_REQUEST'
      && env.__state.sent.length === sent2 && !env.__post({ action: 'listReceiving', token: tokA, deviceId: 'tab-1', days: 2 }).items.some(i => i.id === 'acc-t'));
   ok('X10 контролер (qc.use) теж має viewReceiving — сторінку «Приймання» бачать і контролери', login(env, '7777', 'tab-3').permissions.includes('viewReceiving'));
+  const bad = env.__post({ action: 'noSuchAction', token: tokA, deviceId: 'tab-1', pin: '7777' });
+  const evRow = book.getSheetByName('Журнал_подій').rows.filter(r => r[2] === 'doPost.failed').pop();
+  const red = env.redactRequest_(JSON.stringify({ action: 'x', token: tokA, pin: '7777', photo: { data: 'data:image/jpeg;base64,AAAA' } }));
+  ok('X11 збій запиту пишеться в «Журнал_подій» без токена сесії, PIN і фото', bad.result === 'error' && evRow && evRow[6].indexOf(tokA) === -1 && evRow[6].indexOf('7777') === -1
+     && red === '{"action":"x","token":"…","pin":"…","photo":{"data":"…"}}', red);
 }
 
 console.log(`\n${fail ? '✗' : '✓'} пройдено ${pass}, провалено ${fail}`);
