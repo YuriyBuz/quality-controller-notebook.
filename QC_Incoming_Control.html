@@ -345,6 +345,7 @@ label.shot.add{cursor:pointer}
 .acts button{flex:1;padding:14px;border-radius:10px;font-size:calc(11.5px * var(--ui-scale));font-weight:700;letter-spacing:.12em;text-transform:uppercase;transition:.18s}
 .act-go{border:1px solid var(--ion);background:color-mix(in srgb, var(--ion) 20%, var(--hull));color:var(--ion)}
 .act-go:hover{box-shadow:var(--glow)}
+.act-go.danger{border-color:var(--flare);background:color-mix(in srgb, var(--flare) 20%, var(--hull));color:var(--flare)}
 .act-go:disabled{opacity:.45;cursor:not-allowed;box-shadow:none}
 .act-no{border:1px solid var(--line2);background:transparent;color:var(--dim)}
 .act-no:hover{border-color:var(--flare);color:var(--flare)}
@@ -488,7 +489,16 @@ a.saved{display:flex;flex-direction:column;align-items:center;justify-content:ce
 .shot.add.file .plus{font-size:calc(18px * var(--ui-scale))}
 #fulfillModal .sheet{max-height:92vh;overflow:auto}
 #fulfillModal .cp-shots{margin:6px 0 10px}
-#pendModal .sheet,#draftsModal .sheet{max-height:88vh;overflow:auto}
+#pendModal .sheet,#draftsModal .sheet,#statusModal .sheet{max-height:88vh;overflow:auto}
+/* 3.7.1: вкладки у вікні ✋ — «чекають документ» і «змінити статус» записаного приймання */
+.ptabs{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:2px 0 10px}
+.ptabs button{border:1.5px solid var(--line2);background:var(--deck);color:var(--mute);border-radius:10px;padding:9px 8px;font-weight:700;font-size:calc(12px * var(--ui-scale))}
+.ptabs button.on{border-color:var(--ion);color:var(--ion);background:color-mix(in srgb, var(--ion) 14%, var(--deck))}
+.ptabs button b{margin-left:4px}
+.pend .st{display:inline-block;margin-top:4px;font-weight:700;font-size:calc(11px * var(--ui-scale))}
+.pend .st.ok{color:var(--jade)} .pend .st.wa{color:var(--gold)}
+.st-opts{margin-bottom:10px}
+#statusSearch{margin-bottom:4px}
 .hud-chips{display:flex;gap:8px;align-items:center}
 .chip{display:inline-flex;align-items:center;gap:6px;padding:7px 10px;border-radius:12px;border:1.5px solid var(--line2);background:var(--deck);color:var(--ink);font-size:12.5px;font-weight:700;line-height:1;white-space:nowrap;cursor:pointer}
 .chip .ic{font-size:16px}
@@ -623,7 +633,7 @@ html[data-theme="light"]{
 
   <div class="hud-chips">
     <button class="chip" id="draftsBtn" type="button" title="Незавершені приймання"><span class="ic" aria-hidden="true">📋</span><span class="lb">Незавершені</span><b id="draftsBadge">0</b></button>
-    <button class="chip" id="pendBtn" type="button" title="Очікують документа"><span class="ic" aria-hidden="true">✋</span><span class="lb">Чекають документ</span><b id="pendBadge">0</b></button>
+    <button class="chip" id="pendBtn" type="button" title="Очікують документа · зміна статусу записаного приймання"><span class="ic" aria-hidden="true">✋</span><span class="lb">Чекають документ</span><b id="pendBadge">0</b></button>
     <a class="chip chip-link" id="boardLink" href="QC_Receiving_Board.html" title="Стан усіх приймань — те, що бачить склад"><span class="ic" aria-hidden="true">📦</span><span class="lb">Приймання</span><b class="arr" aria-hidden="true">↗</b></a>
   </div>
 
@@ -770,10 +780,54 @@ html[data-theme="light"]{
 
 <div id="pendModal" class="modal hidden">
   <div class="sheet">
-    <h2>✋ Очікують документа <span id="pendingCount"></span></h2>
-    <div class="hint">Умовно прийняті позиції: чого не вистачає і з якого приймання. Натисніть позицію, щоб додати документ (фото чи PDF) і закрити умову — або закрити як повернення.</div>
-    <div id="pendingList"></div>
+    <div class="ptabs" role="tablist">
+      <button type="button" class="on" data-ptab="pend">✋ Чекають документ<b id="pendingCount"></b></button>
+      <button type="button" data-ptab="status">↩️ Змінити статус</button>
+    </div>
+    <div id="pendPane">
+      <div class="hint">Умовно прийняті позиції: чого не вистачає і з якого приймання. Натисніть позицію, щоб додати документ (фото чи PDF) і закрити умову — або закрити як повернення.</div>
+      <div id="pendingList"></div>
+    </div>
+    <div id="statusPane" class="hidden">
+      <div class="hint">Уже записані приймання за 30 днів. Товар повертають після приймання (брак, неправильне пакування) або бракує документа — натисніть позицію. Запис приймання лишається, а зміна з причиною додається поруч.</div>
+      <input class="field" id="statusSearch" type="search" autocomplete="off" placeholder="Пошук: товар, постачальник, № документа, партія">
+      <div id="statusList"></div>
+    </div>
     <div class="acts"><button class="act-no" onclick="closeModal('pendModal')">Закрити</button></div>
+  </div>
+</div>
+
+<div id="statusModal" class="modal hidden">
+  <div class="sheet">
+    <h2>↩️ Змінити статус приймання</h2>
+    <div id="statusInfo" class="rev"></div>
+    <div id="statusForm">
+      <label class="lab">Новий статус <span class="req">*</span></label>
+      <div class="cp-opts st-opts">
+        <button type="button" class="fail" data-st="returned"><span class="dot"></span><span>❌ Повернення</span></button>
+        <button type="button" class="warn" data-st="conditional"><span class="dot"></span><span>⚠️ Умовно</span></button>
+      </div>
+      <div id="statusCond" class="hidden">
+        <input class="field" id="statusCondition" placeholder="Що чекаємо: документ якості, сертифікат на партію…">
+        <div class="dec-due"><span>виконати до</span><input class="field mono" type="date" id="statusDue"></div>
+      </div>
+      <label class="lab">Причина <span class="req">*</span></label>
+      <textarea class="field" id="statusReason" rows="2" placeholder="Що сталося: неправильне пакування, брак виявлено на складі, сертифікат на іншу партію…"></textarea>
+      <label class="lab">📷 Фото — за потреби, до 3</label>
+      <div class="cp-shots" id="statusShots"></div>
+      <div id="statusMsg" class="hint"></div>
+      <div class="acts">
+        <button class="act-no" onclick="closeModal('statusModal')">Назад</button>
+        <button class="act-go" id="statusBtn">Записати зміну</button>
+      </div>
+    </div>
+    <div id="statusDone" class="hidden">
+      <div class="ret-done" id="statusDoneText"></div>
+      <div class="acts">
+        <button class="act-no" onclick="closeModal('statusModal')">Готово</button>
+        <button class="act-go" id="statusReclBtn">📝 Оформити рекламацію</button>
+      </div>
+    </div>
   </div>
 </div>
 
@@ -2676,6 +2730,7 @@ html[data-theme="light"]{
         function photoListOf(p, kind) {
             if (kind === 'transport') return S.transport.photos;
             if (kind === 'fulfill-docs') return F ? F.docs : [];
+            if (kind === 'status-photos') return ST ? ST.photos : [];
             if (kind === 'common-docs') return S.commonDocs;
             if (kind === 'common-other-docs') return S.commonOtherDocs;
             if (kind === 'marking') return p.marking;
@@ -2686,6 +2741,7 @@ html[data-theme="light"]{
         function photoLabel(p, kind, n) {
             const pos = p ? 'П' + (S.positions.indexOf(p) + 1) + ' ' + String(p.product || (p.line && p.line['назва']) || '').slice(0, 40) + ' · ' : '';
             if (kind === 'fulfill-docs') return 'Документ до умови · ' + String(F && F.item ? F.item.product : '').slice(0, 40) + ', стор. ' + n;
+            if (kind === 'status-photos') return 'Зміна статусу · ' + String(ST && ST.item ? ST.item.product : '').slice(0, 40) + ', фото ' + n;
             const name = { transport: 'Транспорт', marking: 'Маркування', docs: 'Документ якості', 'common-docs': 'Документ якості (один на всі позиції)', 'cp-package': 'Пакування', 'cp-organoleptic': 'Органолептика',
                            'other-docs': 'Інший супровідний документ', 'common-other-docs': 'Інший супровідний документ (для всіх позицій)' }[kind];
             return pos + name + (kind === 'transport' || kind.indexOf('cp-') === 0 ? '' : ', стор. ' + n);
@@ -2710,6 +2766,7 @@ html[data-theme="light"]{
                 }).catch(err => showToast((err && err.message) || 'Не вдалося обробити фото', true));
             }), Promise.resolve()).then(() => {
                 if (kind === 'fulfill-docs') { renderFulfill(); runFulfillCheck(); return; }
+                if (kind === 'status-photos') { renderStatus(); return; }
                 if (kind === 'common-docs') { renderCommon(); active().forEach(scheduleCheck); }
                 else if (kind === 'common-other-docs') renderCommon();
                 else if (p) { fillCard(p); if (kind !== 'other-docs') scheduleCheck(p); } else fillHeader();
@@ -2722,6 +2779,7 @@ html[data-theme="light"]{
                 const p = rm.dataset.key ? posByKey(rm.dataset.key) : null;
                 photoListOf(p, rm.dataset.photoRemove).splice(Number(rm.dataset.i), 1);
                 if (rm.dataset.photoRemove === 'fulfill-docs') { renderFulfill(); runFulfillCheck(); return; }
+                if (rm.dataset.photoRemove === 'status-photos') { renderStatus(); return; }
                 if (rm.dataset.photoRemove === 'common-docs') { syncCommonDocs(); renderCommon(); S.positions.forEach(fillCard); active().forEach(scheduleCheck); }
                 else if (rm.dataset.photoRemove === 'common-other-docs') renderCommon();
                 else if (p) { fillCard(p); if (rm.dataset.photoRemove !== 'other-docs') scheduleCheck(p); } else fillHeader();
@@ -3014,7 +3072,7 @@ html[data-theme="light"]{
             btn.classList.toggle('over', !!over);
             $('pendBadge').textContent = String(n);
             btn.title = n ? 'Очікують документа: ' + n + (over ? ', прострочено ' + over : '') : 'Очікують документа';
-            $('pendingCount').textContent = n ? '· ' + n : '';
+            $('pendingCount').textContent = n ? ' ' + n : '';
             const groups = [], byKey = {};
             pending.forEach((x, i) => {
                 const k = x.acceptId || (x.supplier + '|' + x.docNum + '|' + x.time);
@@ -3033,7 +3091,7 @@ html[data-theme="light"]{
         }
         setInterval(() => { if (document.visibilityState === 'visible') loadPending(); }, 5 * 60 * 1000);   // інші планшети теж закривають умови
         document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('[data-pend]'); if (b) { closeModal('pendModal'); openFulfill(pending[+b.dataset.pend]); } });
-        $('pendBtn').onclick = () => { renderPending(); openModal('pendModal'); loadPending(); };
+        $('pendBtn').onclick = () => { renderPending(); setPendTab('pend'); openModal('pendModal'); loadPending(); };
         function openFulfill(item) {
             if (!item || !QC.auth.require()) return;
             F = { item: item, docs: [], check: emptyCheck(), busy: false, confirmReturn: 0, done: null };
@@ -3128,6 +3186,133 @@ html[data-theme="light"]{
                 'Товар: ' + it.product + (it.quantity ? ', кількість ' + it.quantity : '') + (it.batch ? ', наша партія ' + it.batch : '') + '.',
                 'Прийнято умовно: ' + (it.condition || '—') + (it.due ? ' (до ' + it.due + ')' : '') + '.',
                 'Повернення: ' + F.done.comment,
+                links.length ? 'Фото: ' + links.join(' ') : ''
+            ].filter(Boolean).join('\n');
+            const q = new URLSearchParams({ from: 'incoming', supplier: it.supplier || '', product: it.product || '', batch: it.batch || '',
+                date: pendingDateIso(it.time), doc: it.docNum || '', desc: desc });
+            window.open('QC_Reclamations.html#' + q.toString(), '_blank');
+        };
+
+        // ==========================================================
+        //  ЗМІНА СТАТУСУ ЗАПИСАНОГО ПРИЙМАННЯ (3.7.1)
+        //  Товар повернули постачальнику вже після приймання (неправильне пакування,
+        //  брак на складі) або виявилось, що бракує документа. Запис приймання не
+        //  видаляється: сервер ставить нове «Рішення», а в «Зміна статусу» лишає слід —
+        //  коли, хто, було → стало, причина. Повернена партія — «повернено» в реєстрі.
+        // ==========================================================
+        let changeable = [], ST = null, pendTab = 'pend';
+        function setPendTab(t) {
+            pendTab = t;
+            document.querySelectorAll('.ptabs [data-ptab]').forEach(b => b.classList.toggle('on', b.dataset.ptab === t));
+            $('pendPane').classList.toggle('hidden', t !== 'pend');
+            $('statusPane').classList.toggle('hidden', t !== 'status');
+            if (t === 'status') { renderChangeable(); loadChangeable(); }
+        }
+        document.querySelectorAll('.ptabs [data-ptab]').forEach(b => { b.onclick = () => setPendTab(b.dataset.ptab); });
+        let changeableState = 'idle';
+        function loadChangeable() {
+            if (serverOlderThan('3.7.1')) { changeableState = 'old'; renderChangeable(); return; }
+            if (!navigator.onLine) { changeableState = 'offline'; renderChangeable(); return; }
+            const test = S.test === true;
+            changeableState = changeable.length ? 'ready' : 'loading'; renderChangeable();
+            QC.request('listChangeable', { test: test, days: 30 }, 30000).then(r => {
+                noteVersion(r);
+                if (test !== (S.test === true)) return;
+                changeable = r.items || []; changeableState = 'ready'; renderChangeable();
+            }).catch(err => { changeableState = 'error:' + ((err && err.message) || 'збій'); renderChangeable(); });
+        }
+        function renderChangeable() {
+            const box = $('statusList');
+            if (!box) return;
+            if (changeableState === 'old') { box.innerHTML = '<div class="hint warn">Сервер старіший за 3.7.1 — зміна статусу недоступна. Повідомте адміністратора.</div>'; return; }
+            if (changeableState === 'offline') { box.innerHTML = '<div class="hint">Немає зв\'язку — список прийнять з\'явиться, коли буде мережа.</div>'; return; }
+            if (changeableState === 'loading') { box.innerHTML = '<div class="hint">Завантажую прийняті позиції…</div>'; return; }
+            if (/^error:/.test(changeableState) && !changeable.length) { box.innerHTML = '<div class="hint warn">❌ ' + esc(changeableState.slice(6)) + '</div>'; return; }
+            const q = $('statusSearch').value.trim().toLowerCase();
+            const groups = [], byKey = {};
+            changeable.forEach((x, i) => {
+                if (q && [x.product, x.supplier, x.docNum, x.batch, x.mBatch].join(' ').toLowerCase().indexOf(q) === -1) return;
+                const k = x.acceptId || (x.supplier + '|' + x.docNum + '|' + x.time);
+                if (!byKey[k]) { byKey[k] = { x: x, items: [] }; groups.push(byKey[k]); }
+                byKey[k].items.push(i);
+            });
+            box.innerHTML = groups.length ? groups.map(g => '<div class="pend-acc"><div class="pend-h"><b>' + esc(g.x.supplier || 'Постачальник не вказаний') + ', № ' + esc(g.x.docNum || '—') + '</b>' +
+                '<span>приймання ' + esc(g.x.time || '') + (g.x.controller ? ' · ' + esc(g.x.controller) : '') + '</span></div>' +
+                g.items.map(i => { const x = changeable[i], cond = /^⚠️/.test(x.decision) && !x.conditionClosed;
+                    return '<button type="button" class="pend" data-st-item="' + i + '"><b>' + esc(x.product || '—') + (x.batch ? ' · партія ' + esc(x.batch) : '') + '</b>' +
+                        '<span>' + esc(x.categoryLabel || '') + (x.quantity ? (x.categoryLabel ? ' · ' : '') + esc(x.quantity) : '') + (x.mBatch ? ' · партія виробника ' + esc(x.mBatch) : '') + '</span>' +
+                        '<span class="st ' + (cond ? 'wa' : 'ok') + '">' + esc(cond ? '⚠️ умовно: ' + (x.condition || 'документ') : x.decision) + '</span></button>'; }).join('') + '</div>').join('')
+                : '<div class="hint">' + (q ? 'Нічого не знайдено.' : 'За 30 днів прийнятих позицій немає.') + '</div>';
+        }
+        $('statusSearch').addEventListener('input', renderChangeable);
+        document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('[data-st-item]'); if (b) { closeModal('pendModal'); openStatus(changeable[+b.dataset.stItem]); } });
+        function openStatus(item) {
+            if (!item || !QC.auth.require()) return;
+            const openCond = /^⚠️/.test(item.decision) && !item.conditionClosed;
+            ST = { item: item, to: '', photos: [], busy: false, confirm: 0, done: null, openCond: openCond };
+            $('statusInfo').innerHTML = '<div class="rev-t">' + esc(item.product) + (item.batch ? ' · партія <b>' + esc(item.batch) + '</b>' : '') + '</div>' +
+                '<div>' + esc(item.supplier) + ', № ' + esc(item.docNum) + ' · прийнято ' + esc(item.time) + (item.controller ? ' · ' + esc(item.controller) : '') + '</div>' +
+                '<div>' + esc(item.quantity || '') + (item.mBatch ? ' · партія виробника ' + esc(item.mBatch) : '') + '</div>' +
+                '<div class="' + (openCond ? 'warn' : '') + '">Зараз: <b>' + esc(item.decision) + '</b>' + (openCond ? ' — ' + esc(item.condition || '') : '') + '</div>';
+            $('statusReason').value = ''; $('statusCondition').value = 'очікується документ якості'; $('statusDue').value = plusDaysIso(3); $('statusMsg').textContent = '';
+            renderStatus(); openModal('statusModal');
+        }
+        function renderStatus() {
+            if (!ST) return;
+            document.querySelectorAll('#statusModal [data-st]').forEach(b => {
+                b.classList.toggle('on', b.dataset.st === ST.to);
+                b.disabled = b.dataset.st === 'conditional' && ST.openCond;           // уже чекає документ
+            });
+            $('statusCond').classList.toggle('hidden', ST.to !== 'conditional');
+            renderStrip($('statusShots'), ST.photos, 'status-photos', null, false, MAX_SHOTS);
+            $('statusForm').classList.toggle('hidden', !!ST.done);
+            $('statusDone').classList.toggle('hidden', !ST.done);
+            const b = $('statusBtn');
+            b.disabled = ST.busy || !ST.to;
+            b.textContent = ST.confirm > Date.now() ? 'Натисніть ще раз — підтвердити' : (ST.to === 'returned' ? 'Записати повернення' : (ST.to === 'conditional' ? 'Записати «умовно»' : 'Оберіть новий статус'));
+            b.classList.toggle('danger', ST.to === 'returned');
+        }
+        document.querySelectorAll('#statusModal [data-st]').forEach(b => { b.onclick = () => { if (!ST || ST.busy) return; ST.to = b.dataset.st; ST.confirm = 0; renderStatus(); }; });
+        $('statusBtn').onclick = function () {
+            if (!ST || ST.busy || !ST.to) return;
+            if (serverOlderThan('3.7.1')) { showToast('Сервер старіший за 3.7.1 — зміна статусу не збережеться. Повідомте адміністратора.', true); return; }
+            const reason = $('statusReason').value.trim();
+            if (!reason) { showToast('Напишіть причину — вона йде в журнал і в лист', true); $('statusReason').focus(); return; }
+            const cond = $('statusCondition').value.trim(), due = $('statusDue').value;
+            if (ST.to === 'conditional' && !cond) { showToast('Напишіть, що чекаємо', true); $('statusCondition').focus(); return; }
+            if (!(ST.confirm > Date.now())) {                       // друге натискання — підтвердження
+                ST.confirm = Date.now() + 5000; renderStatus();
+                const my = ST; setTimeout(() => { if (ST === my) renderStatus(); }, 5100);
+                return;
+            }
+            const my = ST;
+            ST.busy = true; ST.confirm = 0; renderStatus(); $('statusMsg').textContent = 'Записую…';
+            QC.request('changeStatus', { recordId: ST.item.recordId, to: ST.to, reason: reason, condition: cond, conditionDue: due,
+                photos: refs(ST.photos), test: S.test === true }, 90000).then(r => {
+                noteVersion(r);
+                $('statusMsg').textContent = '';
+                const mailNote = r.mail === 'sent' ? (my.to === 'returned' ? 'керівництву і складу пішов лист' : 'керівництву пішов лист') : 'лист не пішов — див. журнал подій';
+                if (my.to === 'returned') {
+                    my.done = { reason: reason, photos: (r.photos || []) };
+                    $('statusDoneText').textContent = '❌ Записано: повернення після приймання. У журналі — «❌ Повернення», причина і хто змінив; ' + mailNote +
+                        (r.batchMarked ? '; партія ' + my.item.batch + ' позначена «повернено»' : '') + '.';
+                } else {
+                    showToast('⚠️ Статус змінено на «умовно» — позиція в списку «чекають документ»; ' + mailNote);
+                    closeModal('statusModal'); ST = null;
+                }
+                changeable = changeable.filter(x => x.recordId !== my.item.recordId || my.to === 'conditional');
+                loadPending(); loadChangeable();
+            }).catch(err => { $('statusMsg').textContent = '❌ ' + ((err && err.message) || 'Не вдалося записати'); })
+              .then(() => { if (ST === my) { ST.busy = false; renderStatus(); } });
+        };
+        $('statusReclBtn').onclick = function () {
+            if (!ST || !ST.done) return;
+            const it = ST.item;
+            const links = [].concat(ST.done.photos || [], it.marking || [], it.docs || []).filter((v, i, a) => v && a.indexOf(v) === i);
+            const desc = [
+                'Вхідний контроль ' + (it.time || '') + ', накладна № ' + (it.docNum || '—') + '.',
+                'Товар: ' + it.product + (it.quantity ? ', кількість ' + it.quantity : '') + (it.batch ? ', наша партія ' + it.batch : '') + (it.mBatch ? ', партія виробника ' + it.mBatch : '') + '.',
+                'Повернення після приймання: ' + ST.done.reason,
                 links.length ? 'Фото: ' + links.join(' ') : ''
             ].filter(Boolean).join('\n');
             const q = new URLSearchParams({ from: 'incoming', supplier: it.supplier || '', product: it.product || '', batch: it.batch || '',

@@ -11,7 +11,7 @@
 //  Якщо на пристрої ШІ не встиг (офлайн, збій), рядки лягають з «⏳», черга
 //  (Verify.gs) довершує звірку, і тоді ж іде той самий один лист.
 // =========================================================================
-const FILE_VERSION_INCOMING = '3.7.0';   // версія цього файлу; /exec і selfTest() звіряють усі файли з CODE_VERSION
+const FILE_VERSION_INCOMING = '3.7.1';   // версія цього файлу; /exec і selfTest() звіряють усі файли з CODE_VERSION
 
 const INCOMING_SHEET = 'Вхідний контроль';
 const INCOMING_TEST_SHEET = 'Вхідний контроль ТЕСТ';  // тестові приймання — окремо від журналу (3.4.0)
@@ -244,6 +244,7 @@ function handleCheckPosition_(data, session) {
 const RESERVE_SHEET = 'Резерв партій';
 const RESERVE_COLS = ['ID приймання', 'Ключ позиції', 'Товар', 'Партія', 'Зарезервовано', 'Хто', 'Статус', 'Оновлено', 'Рік', 'Категорія'];   // «Рік», «Категорія» — 3.7.0
 const RESERVE_ACTIVE = 'резерв', RESERVE_USED = 'використано', RESERVE_CANCELLED = 'скасовано';
+const RESERVE_RETURNED = 'повернено';        // 3.7.1: партію повернули постачальнику після приймання
 const RESERVE_SCAN_ROWS = 3000;
 
 function reserveSheet_() {
@@ -991,6 +992,149 @@ function sendConditionClosedMail_(v) {
   return sendMail_(subject, text, blobs, 'incoming', '', 'Вхідний контроль');
 }
 
+// =========================================================================
+//  ЗМІНА СТАТУСУ ЗАПИСАНОГО ПРИЙМАННЯ (3.7.1)
+//  Позицію вже записано в журнал, а потім з'ясувалось, що товар повертають
+//  постачальнику (неправильне пакування, брак, знайдений на складі) або що бракує
+//  документа. Запис приймання не видаляється і мовчки не переписується: «Рішення»
+//  стає новим, а колонка «Зміна статусу» зберігає слід — коли, хто, з якого статусу
+//  на який і чому (кожна зміна — окремий рядок у клітинці). Фото — у «Фото зміни
+//  статусу». Повернена партія в «Резерв партій» — «повернено»: номер нікому не
+//  дістається, а простежуваність показує, що у виробництво вона не пішла.
+//  Лист — керівництву і складу (тестове приймання — лише керівництву, з [ТЕСТ]).
+// =========================================================================
+const STATUS_CHANGE_DAYS = 30;                     // скільки днів назад можна змінити статус
+const STATUS_COLS = ['Зміна статусу', 'Фото зміни статусу'];
+
+/** Позиції журналу, статус яких ще можна змінити: ✅ або ⚠️ за останні days днів, свіжі зверху. */
+function changeableItems_(test, days) {
+  const sheet = pendingSheet_(test);
+  if (!sheet || sheet.getLastRow() < 2) return [];
+  const h = headerIndex_(sheet);
+  if (h['Рішення'] === undefined || h['recordId'] === undefined) return [];
+  const last = sheet.getLastRow(), first = Math.max(2, last - RECEIVING_SCAN_ROWS + 1);
+  const values = sheet.getRange(first, 1, last - first + 1, sheet.getLastColumn()).getValues();
+  const g = function (r, name) { const i = h[name]; return i === undefined ? '' : cellStr_(r[i]).trim(); };
+  const cutoff = Date.now() - days * 86400000;
+  const items = [];
+  values.forEach(function (r) {
+    const dec = g(r, 'Рішення');
+    if (!/^(✅|⚠️)/.test(dec) || !g(r, 'recordId')) return;
+    const ms = cellMs_(r[h['Дата запису']]);
+    if (ms && ms < cutoff) return;
+    items.push({
+      recordId: g(r, 'recordId'), acceptId: g(r, 'ID приймання'), time: g(r, 'Час'), controller: g(r, 'Контролер'),
+      supplier: g(r, 'Постачальник'), docNum: g(r, '№ Документа'), product: g(r, 'Товар'), category: g(r, 'Категорія'),
+      categoryLabel: CATEGORY_LABELS[g(r, 'Категорія')] || '', batch: g(r, 'Партія'), mBatch: g(r, 'Партія виробника') || g(r, 'Партія виробника (ШІ)'),
+      quantity: g(r, 'Кількість'), decision: dec, condition: g(r, 'Умова'), due: g(r, 'Термін умови'), conditionClosed: g(r, 'Умову закрито'),
+      statusChange: g(r, 'Зміна статусу'), writtenMs: ms,
+      marking: splitLinks_(g(r, 'Фото маркування')), docs: splitLinks_(g(r, 'Фото документа якості'))
+    });
+  });
+  return items.reverse();
+}
+function handleListChangeable_(data) {
+  requireIncoming_();
+  const days = Math.min(RECEIVING_DAYS_MAX, Math.max(1, parseInt(data.days, 10) || STATUS_CHANGE_DAYS));
+  return { result: 'success', version: CODE_VERSION, days: days, items: changeableItems_(data.test === true, days).slice(0, 400) };
+}
+
+/**
+ * Змінити статус позиції в журналі. data: { recordId, to: 'returned' | 'conditional', reason,
+ * condition, conditionDue (yyyy-MM-dd), photos: [{data}|{link}], test }.
+ */
+function handleChangeStatus_(data, session) {
+  requireIncoming_();
+  const rid = str2_(data.recordId);
+  if (!rid) throw fail_('BAD_REQUEST', 'Не вказано позицію (recordId)');
+  const to = data.to === 'conditional' ? 'conditional' : (data.to === 'returned' ? 'returned' : '');
+  if (!to) throw fail_('BAD_REQUEST', 'Не вказано новий статус');
+  const reason = str2_(data.reason);
+  if (!reason) throw fail_('BAD_REQUEST', 'Напишіть причину зміни статусу — вона йде в журнал і в лист');
+  const condition = to === 'conditional' ? (str2_(data.condition) || 'очікується документ якості') : '';
+  const due = to === 'conditional' ? str2_(data.conditionDue) : '';
+  const test = data.test === true;
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(30000)) throw fail_('BUSY', 'Сервер зайнятий іншим записом. Спробуйте ще раз.');
+  let view = null, photos = [];
+  try {
+    const sheet = pendingSheet_(test);
+    if (!sheet) throw fail_('NOT_FOUND', 'Аркуш вхідного контролю не знайдено');
+    STATUS_COLS.forEach(function (name) { ensureColumn_(sheet, name); });
+    const h = headerIndex_(sheet);
+    const row = rowByValue_(sheet, h['recordId'] + 1, rid, 0);
+    if (!row) throw fail_('NOT_FOUND', 'Позицію ' + rid + ' не знайдено в журналі');
+    const vals = sheet.getRange(row, 1, 1, sheet.getLastColumn()).getValues()[0];
+    const g = function (name) { const i = h[name]; return i === undefined ? '' : cellStr_(vals[i]).trim(); };
+    const set = function (name, v) { if (h[name] !== undefined) { sheet.getRange(row, h[name] + 1).setValue(sheetText_(v)); vals[h[name]] = v; } };
+    const old = g('Рішення');
+    if (/^❌/.test(old)) throw fail_('ALREADY', 'Позицію вже повернено: ' + (g('Зміна статусу') || g('Умову закрито') || old));
+    const openCond = /^⚠️/.test(old) && !g('Умову закрито');
+    if (to === 'conditional' && openCond) throw fail_('ALREADY', 'Позиція вже прийнята умовно і чекає: ' + (g('Умова') || 'документ'));
+    const product = g('Товар');
+    photos = savePhotoList_(data.photos, 'Incoming_StatusChange', product);
+    const fresh = DECISIONS[to];
+    const stamp = now_();
+    const entry = stamp + ' · ' + session.journalName + ' · ' + (old || 'без рішення') + ' → ' + fresh +
+      (to === 'conditional' ? ' (' + condition + (due ? ', до ' + humanDate_(due) : '') + ')' : '') + ' · причина: ' + reason +
+      // умову знову відкрито — попереднє закриття не губимо, воно тут
+      (to === 'conditional' && g('Умову закрито') ? ' · раніше умову закрито: ' + g('Умову закрито') : '');
+    set('Рішення', fresh);
+    set('Зміна статусу', g('Зміна статусу') ? g('Зміна статусу') + '\n' + entry : entry);
+    if (photos.length) set('Фото зміни статусу', (g('Фото зміни статусу') ? g('Фото зміни статусу') + '; ' : '') + photos.join('; '));
+    if (to === 'conditional') {
+      set('Умова', condition); set('Термін умови', due ? humanDate_(due) : ''); set('Умову закрито', '');
+    } else if (openCond) {
+      set('Умову закрито', stamp + ' · ' + session.journalName + ' · повернення після приймання: ' + reason);
+    }
+    // повернена партія: у реєстрі номерів — «повернено»
+    let batchMarked = false;
+    if (to === 'returned' && !test) {
+      try {
+        const rs = dataSpreadsheet_().getSheetByName(RESERVE_SHEET), batch = g('Партія'), acc = g('ID приймання');
+        reserveRows_(rs).forEach(function (r) {
+          if (r.batch === batch && batch && (!acc || r.id === acc) && r.status !== RESERVE_CANCELLED) { setReserveStatus_(rs, r, RESERVE_RETURNED); batchMarked = true; }
+        });
+      } catch (e) { logEvent_('error', 'reserve.returnFailed', { section: 'incoming', details: rid + ': ' + e }); }
+    }
+    receivingBump_();
+    view = { test: test, to: to, old: old, fresh: fresh, entry: entry, reason: reason, condition: condition, due: due ? humanDate_(due) : '',
+             supplier: g('Постачальник'), docNum: g('№ Документа'), product: product, category: g('Категорія'), batch: g('Партія'),
+             mBatch: g('Партія виробника') || g('Партія виробника (ШІ)'), quantity: g('Кількість'), acceptedAt: g('Час'), controller: g('Контролер'),
+             acceptId: g('ID приймання'), recordId: rid, photos: photos, by: session.journalName, batchMarked: batchMarked };
+    logEvent_('warn', 'status.changed', { actor: session.name, device: data.deviceId, section: 'incoming',
+      details: (test ? 'ТЕСТ · ' : '') + rid + ': ' + product + (view.batch ? ', партія ' + view.batch : '') + ': ' + (old || '—') + ' → ' + fresh + ' · ' + reason });
+  } finally {
+    lock.releaseLock();
+  }
+  let mail = 'sent';
+  try { if (!sendStatusChangedMail_(view)) mail = 'failed'; }
+  catch (e) { mail = 'failed'; logEvent_('error', 'mail.statusFailed', { section: 'incoming', details: rid + ': ' + e }); }
+  return { result: 'success', version: CODE_VERSION, decision: view.fresh, change: view.entry, photos: photos, mail: mail, batchMarked: view.batchMarked };
+}
+
+/** Лист про зміну статусу: керівництву і складу (тест — лише керівництву). */
+function sendStatusChangedMail_(v) {
+  const ret = v.to === 'returned';
+  // ❌ / ⚠️ у темі — sendMail_ не дописує своє «УВАГА!»
+  const subject = (v.test ? '[ТЕСТ] ' : '') + (ret ? '❌ QC Повернення після приймання: ' : '⚠️ QC Статус змінено на «умовно»: ') +
+    (v.product || '—') + (v.batch ? ', партія ' + v.batch : '') + ' · ' + (v.supplier || '—') + ', № ' + (v.docNum || '—');
+  let text = ret ? 'ПОВЕРНЕННЯ ПІСЛЯ ПРИЙМАННЯ\n' : 'ЗМІНА СТАТУСУ ПРИЙМАННЯ: ПРИЙНЯТО УМОВНО\n';
+  text += 'Товар: ' + (v.product || '—') + (v.quantity ? ' · Кількість: ' + v.quantity : '') + '\n';
+  text += 'Партія внутрішня: ' + (v.batch || '—') + (v.mBatch ? ' · Партія виробника: ' + v.mBatch : '') + '\n';
+  text += 'Постачальник: ' + (v.supplier || '—') + ' · Документ: № ' + (v.docNum || '—') + '\n';
+  text += 'Прийнято: ' + (v.acceptedAt || '—') + (v.controller ? ' · ' + v.controller : '') + '\n';
+  text += 'Було: ' + (v.old || '—') + '\nСтало: ' + v.fresh + (v.to === 'conditional' ? ' — ' + v.condition + (v.due ? ' (до ' + v.due + ')' : '') : '') + '\n';
+  text += 'Причина: ' + v.reason + '\nЗмінив(ла): ' + v.by + '\n';
+  if (ret) text += '\nПартію ' + (v.batch || '') + ' у виробництво не брати: вона повертається постачальнику. Оформіть рекламацію (сторінка рекламацій).\n';
+  if (v.photos.length) text += '\nФото: ' + v.photos.join(' ') + '\n';
+  text += '\nСтан приймання: ' + boardUrl_() + (v.acceptId ? '#' + encodeURIComponent(v.acceptId) : '') + '\n';
+  text += 'ID позиції: ' + v.recordId + (v.acceptId ? ' · ID приймання: ' + v.acceptId : '') + '\n';
+  let wh = '';
+  if (!v.test) { try { wh = warehouseRecipients_().join(','); } catch (e) { wh = ''; } }
+  return sendMail_(subject, text, [], 'incoming', wh, 'Вхідний контроль');
+}
+
 /** Тригер щодня зранку: умови, термін яких настав або минув, і незавершені приймання, старші за 5 днів. */
 function remindPendingConditions() {
   if (SECTIONS.indexOf('incoming') === -1) return;
@@ -1650,7 +1794,8 @@ function receivingJournal_(days) {
     const dec = g(r, 'Рішення');
     map[id].positions.push({ n: map[id].positions.length + 1, recordId: rid, product: g(r, 'Товар'), category: g(r, 'Категорія'), categoryLabel: CATEGORY_LABELS[g(r, 'Категорія')] || '',
       batch: g(r, 'Партія'), mBatch: g(r, 'Партія виробника') || g(r, 'Партія виробника (ШІ)'), quantity: g(r, 'Кількість'), decision: decisionKey_(dec), decisionText: dec,
-      condition: g(r, 'Умова'), conditionDue: g(r, 'Термін умови'), conditionClosed: g(r, 'Умову закрито'), flags: flags });
+      condition: g(r, 'Умова'), conditionDue: g(r, 'Термін умови'), conditionClosed: g(r, 'Умову закрито'),
+      statusChange: g(r, 'Зміна статусу').split('\n').pop(), flags: flags });
   });
   return order.map(function (id) { const a = map[id]; a.status = receivingStatus_(a.positions, false); a.decided = a.positions.filter(function (p) { return p.decision; }).length; return a; });
 }

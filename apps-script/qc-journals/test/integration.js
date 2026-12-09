@@ -1554,5 +1554,68 @@ group('Z. 3.7.0: партія виробника для простежувано
   ok('Z4 у листі про приймання — партія виробника без апострофа', !!m && /Партія виробника: 02\.12\.2026/.test(m.body) && m.body.indexOf("'02.12") === -1, m && m.body.split('\n').filter(l => /виробника/.test(l)).join(' | '));
 }
 
+// =====================================================================
+group('AA. 3.7.1: зміна статусу записаного приймання — повернення після приймання, умовно');
+{
+  const env = envAll({});
+  const tok = login(env, '7777').token;
+  const book = env.SpreadsheetApp.openById(DATA_ID);
+  const inc = book.getSheetByName('Вхідний контроль');
+  book.insertSheet('email склад').rows.push(['email складу'], ['sklad1@test.ua']);
+  const P = (product, category, extra) => Object.assign({ product, category, batch: '', batchAuto: true, quantity: '22.925 т', decision: 'accepted',
+    checkPackage: '✅ Ціле', checkMarking: '✅ Відповідає', checkDocs: '✅ Наявні/ОК', checkOrganoleptic: '✅ Відповідає' }, extra || {});
+  const w = env.__post({ type: 'incoming', token: tok, deviceId: 'tab-1', recordId: 'acc-s', acceptanceId: 'acc-s', time: stamp(0, 14, 30).slice(0, 16).replace(' ', ', '),
+    supplier: 'ПП «Експедитор Плюс»', docNum: '523', transport: { check: '✅ Відповідає' }, files: [],
+    positions: [P('ADD-D-027 Сіль', 'raw', { mBatch: '1256214' }), P('Плівка', 'packaging', { decision: 'conditional', condition: 'очікується документ якості', conditionDue: '2026-12-20', checkDocs: '❌ Відсутні/Не коректні', docsAbsent: true }),
+                P('ADD-D-001 Антиоксидант', 'raw')] });
+  const H = () => inc.rows[0], ix = n => H().indexOf(n), row = id => inc.rows.find(r => r[ix('recordId')] === id);
+  const B = k => env.batchText_(env.batchStart_(env.batchYear_()) + k);
+  const L = env.__post({ action: 'listChangeable', token: tok, deviceId: 'tab-1' });
+  ok('AA1 список для зміни статусу: прийняті й умовні позиції за 30 днів, свіжі зверху, з партією й рішенням', w.result === 'success' && L.result === 'success' && L.items.length === 3 && L.days === 30
+     && L.items.some(x => x.recordId === 'acc-s/1' && x.batch === B(0) && x.decision === '✅ Прийнято' && x.mBatch === '1256214') && L.items.some(x => x.recordId === 'acc-s/2' && /^⚠️/.test(x.decision)), JSON.stringify(L.items && L.items.map(x => [x.recordId, x.batch, x.decision])));
+  const tokW = login(env, '4444', 'tab-w').token;
+  ok('AA2 комірник (лише перегляд) не може ні бачити список, ні змінити статус', env.__post({ action: 'listChangeable', token: tokW, deviceId: 'tab-w' }).code === 'FORBIDDEN'
+     && env.__post({ action: 'changeStatus', token: tokW, deviceId: 'tab-w', recordId: 'acc-s/1', to: 'returned', reason: 'x' }).code === 'FORBIDDEN');
+  ok('AA2 без причини — відмова', env.__post({ action: 'changeStatus', token: tok, deviceId: 'tab-1', recordId: 'acc-s/1', to: 'returned', reason: ' ' }).code === 'BAD_REQUEST');
+  const s0 = env.__state.sent.length;
+  const r1 = env.__post({ action: 'changeStatus', token: tok, deviceId: 'tab-1', recordId: 'acc-s/1', to: 'returned', reason: 'неправильне пакування, повернуто постачальнику', photos: [{ data: PNG }] });
+  const x1 = row('acc-s/1');
+  ok('AA3 повернення: «Рішення» — ❌ Повернення; у «Зміна статусу» — коли, хто, було → стало, причина; фото — окремо', r1.result === 'success' && x1[ix('Рішення')] === '❌ Повернення'
+     && /^\d{2}\.\d{2}\.\d{4} \d{2}:\d{2}:\d{2} · Попадюк А\.М\. · ✅ Прийнято → ❌ Повернення · причина: неправильне пакування, повернуто постачальнику$/.test(x1[ix('Зміна статусу')])
+     && /^https?:\/\//.test(x1[ix('Фото зміни статусу')]) && x1[ix('Товар')] === 'ADD-D-027 Сіль' && String(x1[7]).replace(/^'/, '') === B(0), x1[ix('Зміна статусу')]);
+  const reg = book.getSheetByName('Резерв партій').rows.find(r => String(r[3]).replace(/^'/, '') === B(0));
+  ok('AA3 партія ' + B(0) + ' у «Резерв партій» — «повернено» (номер не повторюється, у виробництво не йде)', reg && reg[6] === 'повернено' && r1.batchMarked === true && env.suggestBatch_() === B(3), reg && reg[6]);
+  const m = env.__state.sent[s0];
+  ok('AA4 лист керівництву і складу: «❌ QC Повернення після приймання», партія, було/стало, причина, не брати у виробництво', env.__state.sent.length === s0 + 1 && m.to === 'a@test.ua,b@test.ua,sklad1@test.ua'
+     && m.subject === '❌ QC Повернення після приймання: ADD-D-027 Сіль, партія ' + B(0) + ' · ПП «Експедитор Плюс», № 523' && /Було: ✅ Прийнято\nСтало: ❌ Повернення/.test(m.body)
+     && /Причина: неправильне пакування/.test(m.body) && /Партія виробника: 1256214/.test(m.body) && /у виробництво не брати/.test(m.body) && /QC_Receiving_Board\.html#acc-s/.test(m.body), JSON.stringify({ to: m && m.to, s: m && m.subject }));
+  ok('AA4 у журналі подій — status.changed', book.getSheetByName('Журнал_подій').rows.some(r => r[2] === 'status.changed' && /acc-s\/1: ADD-D-027 Сіль.*✅ Прийнято → ❌ Повернення/.test(r[6])));
+  ok('AA5 повторне повернення — відмова, а позиція зникла зі списку', env.__post({ action: 'changeStatus', token: tok, deviceId: 'tab-1', recordId: 'acc-s/1', to: 'returned', reason: 'ще раз' }).code === 'ALREADY'
+     && !env.__post({ action: 'listChangeable', token: tok, deviceId: 'tab-1' }).items.some(x => x.recordId === 'acc-s/1'));
+  ok('AA6 умовну, що й так чекає документ, у «умовно» не перевести', env.__post({ action: 'changeStatus', token: tok, deviceId: 'tab-1', recordId: 'acc-s/2', to: 'conditional', reason: 'x' }).code === 'ALREADY');
+  const r2 = env.__post({ action: 'changeStatus', token: tok, deviceId: 'tab-1', recordId: 'acc-s/2', to: 'returned', reason: 'документа не буде, товар не той' });
+  const x2 = row('acc-s/2');
+  ok('AA6 умовну позицію повернено: умову закрито «повернення після приймання», у «чекають документ» її більше немає', r2.result === 'success' && x2[ix('Рішення')] === '❌ Повернення'
+     && /повернення після приймання: документа не буде/.test(x2[ix('Умову закрито')]) && !env.__post({ action: 'listPending', token: tok, deviceId: 'tab-1' }).items.some(x => x.recordId === 'acc-s/2'));
+  const r3 = env.__post({ action: 'changeStatus', token: tok, deviceId: 'tab-1', recordId: 'acc-s/3', to: 'conditional', reason: 'сертифікат виявився на іншу партію', condition: 'сертифікат на партію', conditionDue: '2026-12-15' });
+  const x3 = row('acc-s/3'), pend = env.__post({ action: 'listPending', token: tok, deviceId: 'tab-1' }).items;
+  ok('AA7 прийняту — у «умовно»: умова й термін записані, позиція з\'явилась у «чекають документ»; партія лишилась «використано»', r3.result === 'success' && x3[ix('Рішення')] === '⚠️ Прийнято умовно'
+     && x3[ix('Умова')] === 'сертифікат на партію' && x3[ix('Термін умови')] === '15.12.2026' && pend.some(x => x.recordId === 'acc-s/3')
+     && /✅ Прийнято → ⚠️ Прийнято умовно \(сертифікат на партію, до 15\.12\.2026\) · причина: сертифікат виявився на іншу партію/.test(x3[ix('Зміна статусу')])
+     && book.getSheetByName('Резерв партій').rows.find(r => String(r[3]).replace(/^'/, '') === B(2))[6] === 'використано', x3[ix('Зміна статусу')]);
+  const lr = env.__post({ action: 'listReceiving', token: tokW, deviceId: 'tab-w', days: 2 });
+  const card = lr.items.find(i => i.id === 'acc-s');
+  ok('AA8 сторінка «Приймання»: дві позиції ❌, одна ⚠️ — «змішане», з рядком зміни статусу', card && card.status === 'mixed' && card.positions[0].decision === 'returned'
+     && /причина: неправильне пакування/.test(card.positions[0].statusChange) && card.positions[2].decision === 'conditional', JSON.stringify(card && { s: card.status, p: card.positions.map(p => [p.decision, p.statusChange]) }));
+  // тестове приймання: лише керівництву, з [ТЕСТ]; реєстр партій не чіпається
+  env.__post({ type: 'incoming', token: tok, deviceId: 'tab-1', recordId: 'acc-tt', acceptanceId: 'acc-tt', test: true, time: stamp(0, 15, 0).slice(0, 16).replace(' ', ', '),
+    supplier: 'Тест', docNum: 'Т-1', transport: { check: '✅ Відповідає' }, files: [], positions: [P('ADD-D-027 Сіль', 'raw')] });
+  const s1 = env.__state.sent.length;
+  const rt = env.__post({ action: 'changeStatus', token: tok, deviceId: 'tab-1', recordId: 'acc-tt/1', to: 'returned', reason: 'тест', test: true });
+  const mt = env.__state.sent.slice(s1).find(x => /Повернення після приймання/.test(x.subject));
+  ok('AA9 тестове приймання: зміна в тестовому аркуші, лист «[ТЕСТ]» без складу, реєстр партій не чіпається', rt.result === 'success' && mt && /^\[ТЕСТ\] ❌/.test(mt.subject) && mt.to === 'a@test.ua,b@test.ua'
+     && rt.batchMarked === false && book.getSheetByName('Вхідний контроль ТЕСТ').rows.some(r => r.indexOf('❌ Повернення') !== -1), JSON.stringify({ s: mt && mt.subject, to: mt && mt.to }));
+}
+
 console.log(`\n${fail ? '✗' : '✓'} пройдено ${pass}, провалено ${fail}`);
 process.exit(fail ? 1 : 0);

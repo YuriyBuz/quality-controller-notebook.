@@ -275,6 +275,8 @@ td.batch i{font-style:normal;font-size:calc(9px * var(--ui-scale));color:var(--d
                 let dec = dk ? '<span class="dec ' + dk + '">' + DEC[dk] + '</span>' : (a.status === 'progress' ? '<span class="dec none">рішення ще немає</span>' : '<span class="dec none">—</span>');
                 if (dk === 'conditional') dec += '<span class="cond">' + esc(p.condition || 'очікується документ якості') + (p.conditionDue ? ' · до ' + esc(p.conditionDue) : '') + (p.conditionClosed ? ' · закрито: ' + esc(p.conditionClosed) : '') + '</span>';
                 else if (p.conditionClosed) dec += '<span class="cond">умову закрито: ' + esc(p.conditionClosed) + '</span>';
+                // 3.7.1: статус змінено після приймання (повернення / умовно) — коли, хто, причина
+                if (p.statusChange) dec += '<span class="cond">змінено після приймання: ' + esc(String(p.statusChange).replace(/^(\d{2}\.\d{2})\.\d{4} (\d{2}:\d{2}):\d{2}/, '$1 $2')) + '</span>';
                 const flags = (p.flags || []).map(f => '<span class="flag">' + esc(f) + '</span>').join('');
                 const batch = p.batch ? esc(p.batch) : '—';
                 // 3.7.0: внутрішній номер — у сировини, тари й етикетки однаково; партія виробника — окремою колонкою
