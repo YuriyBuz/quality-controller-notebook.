@@ -168,6 +168,7 @@
         .zone-score.active-2 { border-color: var(--gold); background-color: var(--gold); color: var(--deck); }
         .zone-score.active-1 { border-color: var(--flare); background-color: var(--flare); color: var(--deck); }
         .zone-comment { -webkit-user-select: text; user-select: text; }
+        .zones-wait { background-color: var(--hull2); border: 2px dashed var(--line2); }
         .snap-preview img { border: 1px solid var(--line); }
 
         /* фото-звіт і відправка */
@@ -395,6 +396,9 @@
         }
         QC.auth.onChange(function (session) { if (session && session.token) setTimeout(loadShiftStatus, 300); else renderShiftStatus(null); });
         setInterval(function () { renderShiftStatus(shiftStatus); }, 60 * 1000);
+        // о 19:03 об'єкти санстану з'являються самі, без перезавантаження сторінки
+        let zonesWasOpen = null;
+        setInterval(function () { const o = zonesOpen(); if (o !== zonesWasOpen) { zonesWasOpen = o; updateZonesItem(); } }, 20 * 1000);
 
         // Варочні котли для пункту «температура соусів після нічного охолодження»:
         // контролер вписує фактичну температуру по кожному котлу. Норма t ≤ 24 °C;
@@ -424,6 +428,9 @@
             { code: '201.8',  name: 'Варочне відділення ВК-1' }
         ];
         const ZONES_PER_DAY = 2;
+        // Об'єкти санстану для фото показуються лише з 19:03 (за годинником пристрою): заздалегідь їх не видно
+        const ZONES_OPEN_MIN = 19 * 60 + 3;
+        function zonesOpen() { const d = new Date(); return d.getHours() * 60 + d.getMinutes() >= ZONES_OPEN_MIN; }
         // Ваги в цеху: у кожних свій номер. Кожні закриваються лише фото з контрольною гирькою.
         const SCALES = [1, 2, 3, 4, 5];
         const SCORE_MARK = { 3: '✅', 2: '⚠️', 1: '❌' };
@@ -433,18 +440,19 @@
         // scales — ваги №1–5, кожні лише фото з гирькою; zones — дві зони дня з фото, оцінкою 1/2/3 і коментарем.
         // Етап «Протягом зміни» прибрано: лишились «Початок» (до 9:00) і «Кінець» (до 20:00).
         const checklistItems = {
+            // Порядок «Початку»: журнал → котли → лабораторія → ваги (id лишились старі — збережений стан не губиться)
             start: [
-                { id: 'start-1-0', text: 'Перевірити ваги в цеху (ваги №1–5): фото кожних вагів з контрольною гирькою.', type: 'scales',
-                  hint: 'Гирька на платформі так, щоб було видно номер вагів і показання.' },
-                { id: 'start-1-1', text: 'Перевірити чистоту та справність обладнання в лабораторії.', type: 'normal' },
-                { id: 'start-1-2', text: 'Перевірити температуру соусів після нічного охолодження (t ≤ 24°C).', type: 'kettles' },
                 { id: 'start-1-4', text: 'Перевірити журнал заміни фільтрів фільтра на ВК-1.', type: 'photo',
-                  btn: '📷 Сфотографувати журнал', hint: 'Сторінка з останнім записом, щоб було видно дату.', label: 'Журнал заміни фільтрів ВК-1' }
+                  btn: '📷 Сфотографувати журнал', hint: 'Сторінка з останнім записом, щоб було видно дату.', label: 'Журнал заміни фільтрів ВК-1' },
+                { id: 'start-1-2', text: 'Перевірити температуру соусів після нічного охолодження (t ≤ 24°C).', type: 'kettles' },
+                { id: 'start-1-1', text: 'Перевірити чистоту та справність обладнання в лабораторії.', type: 'normal' },
+                { id: 'start-1-0', text: 'Перевірити ваги в цеху (ваги №1–5): фото кожних вагів з контрольною гирькою.', type: 'scales',
+                  hint: 'Гирька на платформі так, щоб було видно номер вагів і показання.' }
             ],
+            // «Заповнити звіт про результати зміни» прибрано: звіт — це сама відправка чек-листа
             end: [
                 { id: 'end-1-2', text: 'Повернути залишки консервантів та інших ТМЦ в лабораторію.', type: 'normal' },
                 { id: 'end-1-3', text: 'Перевірити санітарний стан цеху.', type: 'zones' },
-                { id: 'end-1-4', text: 'Заповнити звіт про результати зміни.', type: 'normal' },
                 { id: 'end-1-5', text: 'Перевірити цілісність скла та пластику (відсутність бою).', type: 'normal' }
             ]
         };
@@ -774,9 +782,12 @@
         // --- Пункт «зони санстану» ---
         function zonesItemHtml(item) {
             return '<div class="zones mt-3" data-zones-for="' + item.id + '">'
+                + '<div class="zones-wait hidden rounded-xl p-3 text-sm font-bold text-muted">🕖 Об\'єкти для фото з\'являться о 19:03.</div>'
+                + '<div class="zones-body">'
                 + '<div class="text-xs font-bold text-muted mb-2">Зони на сьогодні (застосунок обирає сам): <span class="zones-date"></span></div>'
                 + '<div class="zone-cards grid grid-cols-1 sm:grid-cols-2 gap-3"></div>'
                 + '<p class="text-[10px] text-muted mt-2">3 — чисто, 2 — є зауваження, 1 — незадовільно. При 1 або 2 коментар обовʼязковий.</p>'
+                + '</div>'
                 + '</div>';
         }
 
@@ -811,8 +822,16 @@
             const box = document.querySelector('.zones[data-zones-for]');
             if (!box) return;
             const li = box.closest('.checklist-item');
-            const picks = todayZones();
             const cards = box.querySelector('.zone-cards');
+            const open = zonesOpen();
+            box.querySelector('.zones-wait').classList.toggle('hidden', open);
+            box.querySelector('.zones-body').classList.toggle('hidden', !open);
+            if (!open) {                                   // до 19:03 об'єктів не видно навіть у розмітці
+                cards.innerHTML = '';
+                li.classList.remove('completed', 'has-problem');
+                return;
+            }
+            const picks = todayZones();
             box.querySelector('.zones-date').textContent = QC.fmtDate(new Date());
             // картки перемальовуються лише коли змінився набір зон (новий день)
             const have = Array.prototype.map.call(cards.querySelectorAll('.zone'), function (c) { return c.dataset.zone; }).join('|');
@@ -1120,8 +1139,8 @@
             if (section === 'start') {
                 const missing = [];
                 const noScales = scalesMissing();
-                if (noScales.length) missing.push('ваги з гирькою №' + noScales.join(', №'));
                 if (!(capture.journal && capture.journal.photo)) missing.push('журнал заміни фільтрів ВК-1');
+                if (noScales.length) missing.push('ваги з гирькою №' + noScales.join(', №'));
                 if (missing.length) { showToast('Без фото звіт «Початок» не відправляється. Сфотографуйте: ' + missing.join('; ') + '.', true); return; }
                 const kEl = document.getElementById('start-1-2');
                 const kr = kEl ? kettleReport(kEl) : { missingBatch: [] };
@@ -1129,6 +1148,7 @@
                 if (kr.missingTemp && kr.missingTemp.length) { showToast('Звіт не відправляється: вкажіть температуру для котлів з № варки: ' + kr.missingTemp.join(', '), true); return; }
             }
             if (section === 'end') {
+                if (!zonesOpen()) { showToast('Звіт «Кінець зміни» — після 19:03: тоді з\'являться об\'єкти санстану для фото.', true); return; }
                 const problems = [];
                 todayZones().forEach(function (z) { const r = zoneCheck(z); if (!r.ok) problems.push(z.code + ' ' + z.name + ': ' + r.missing.join(', ')); });
                 if (problems.length) { showToast('Санітарний стан не заповнено. ' + problems.join('; '), true); return; }
