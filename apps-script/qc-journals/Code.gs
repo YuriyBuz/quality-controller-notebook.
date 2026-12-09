@@ -9,7 +9,7 @@
 //  і import_data.html читають їх за номером. Нові колонки (recordId,
 //  emp_id) дописуються В КІНЕЦЬ і створюються самі при першому запису.
 // =========================================================================
-const FILE_VERSION_CODE = '3.6.2';   // версія цього файлу; /exec і selfTest() звіряють усі файли з CODE_VERSION
+const FILE_VERSION_CODE = '3.6.3';   // версія цього файлу; /exec і selfTest() звіряють усі файли з CODE_VERSION
 const ZONE_MAX_PHOTOS = 3;        // чек-лист: фото на одну зону санстану
 
 // -------------------------------------------------------------------------
@@ -113,6 +113,11 @@ function doPost(e) {
     if (data.action === 'deleteDraft') {
       const session = requirePermission_(data, 'writeJournal');
       return json(handleDeleteDraft_(data, session));
+    }
+    // Чек-лист (3.6.3): чи здано сьогодні «Початок» і «Кінець» — ярлики на стартовій сторінці
+    if (data.action === 'checklistStatus') {
+      requireSession_(data);
+      return json(handleChecklistStatus_(data));
     }
     // Склад (3.6.0): лист «📦 Партії на склад» і сторінка «Приймання» зі станом кожного приймання
     if (data.action === 'notifyWarehouse') {
@@ -490,6 +495,33 @@ function normalizeFiles_(data) {
  * Шукаємо саме за назвою, а не за кількістю колонок: у «Етикетуванні»
  * після «Фото» лишилися порожні колонки, і рахунок дав би не те місце.
  */
+// ---------- чек-лист: здано сьогодні? (3.6.3) ----------
+// Стартова сторінка показує ярлик «чек-лист за сьогодні не здано»: ранковий — з 9:00,
+// вечірній — з 19:00, обидва до 23:00 або поки звіт не здано. Час рахує сторінка,
+// сервер лише каже, які етапи вже є в журналі за сьогоднішню дату (Київ).
+const CHECKLIST_STATUS_ROWS = 120;
+function handleChecklistStatus_(data) {
+  if (SECTIONS.indexOf('checklist') === -1) {
+    throw fail_('WRONG_DEPLOYMENT', 'Чек-лист обслуговує розгортання з розділом «checklist». Це відповідає за: ' + SECTIONS.join(', ') + '.');
+  }
+  const today = Utilities.formatDate(new Date(), TIMEZONE, 'dd.MM.yyyy');
+  const out = { result: 'success', version: CODE_VERSION, date: today,
+                start: { done: false, at: '', by: '' }, end: { done: false, at: '', by: '' } };
+  const sheet = dataSpreadsheet_().getSheetByName(journals_().checklist.sheet);
+  if (!sheet || sheet.getLastRow() < 2) return out;
+  const last = sheet.getLastRow(), first = Math.max(2, last - CHECKLIST_STATUS_ROWS + 1);
+  const values = sheet.getRange(first, 1, last - first + 1, 3).getValues();     // Дата запису, Контролер, Етап
+  values.forEach(function (r) {
+    const when = cellStr_(r[0]);
+    if (when.slice(0, 10) !== today) return;
+    const stage = String(r[2] || '').trim();
+    const key = stage === 'Початок зміни' ? 'start' : (stage === 'Кінець зміни' ? 'end' : '');
+    if (!key || out[key].done) return;
+    out[key] = { done: true, at: (when.match(/\d{1,2}:\d{2}/) || [''])[0], by: String(r[1] || '').trim() };
+  });
+  return out;
+}
+
 /** Тіло запиту для журналу подій — без токена сесії, PIN і фото (3.6.1: токен не має лежати в таблиці). */
 function redactRequest_(text) {
   return String(text || '')

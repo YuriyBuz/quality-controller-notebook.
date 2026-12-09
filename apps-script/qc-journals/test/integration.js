@@ -1506,5 +1506,21 @@ group('X. 3.6.0: резерв партій для складу, лист «📦 
      && red === '{"action":"x","token":"…","pin":"…","photo":{"data":"…"}}', red);
 }
 
+// =====================================================================
+group('Y. 3.6.3: чек-лист — чи здано сьогодні (ярлики на стартовій сторінці)');
+{
+  const env = envAll({});
+  const tok = login(env, '7777').token;
+  const st0 = env.__post({ action: 'checklistStatus', token: tok, deviceId: 'tab-1' });
+  ok('Y1 зранку нічого не здано: start/end — done: false, дата сьогодні', st0.result === 'success' && st0.start.done === false && st0.end.done === false && st0.date === day(0), JSON.stringify(st0));
+  const chk = env.SpreadsheetApp.openById(DATA_ID).getSheetByName('Чек-лист');
+  chk.rows.push([stamp(1, 19, 50), 'Соботович Л.М.', 'Кінець зміни', 4, 4, 'вчора']);          // вчорашній вечір не рахується
+  const w = env.__post({ type: 'checklist', token: tok, deviceId: 'tab-1', recordId: 'chk-y1', stage: 'Початок зміни', done: 4, total: 4, report: 'звіт', kettleTemps: '', kettleBatches: '', zones: [], scalePhotos: [], files: [] });
+  const st1 = env.__post({ action: 'checklistStatus', token: tok, deviceId: 'tab-1' });
+  ok('Y2 після запису «Початок зміни»: start.done, час і хто; вчорашній «Кінець» не рахується', w.result === 'success' && st1.start.done === true && /^\d{1,2}:\d{2}$/.test(st1.start.at)
+     && /Попадюк/.test(st1.start.by) && st1.end.done === false, JSON.stringify(st1));
+  ok('Y3 без сесії — AUTH', env.__post({ action: 'checklistStatus', deviceId: 'tab-1' }).code === 'AUTH');
+}
+
 console.log(`\n${fail ? '✗' : '✓'} пройдено ${pass}, провалено ${fail}`);
 process.exit(fail ? 1 : 0);

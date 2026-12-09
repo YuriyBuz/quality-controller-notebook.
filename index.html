@@ -42,6 +42,23 @@
         .sanitation-card:hover p,
         .sanitation-card:hover > svg { color: #0891b2 !important; }
 
+        /* Ярлики «чек-лист за сьогодні не здано» (3.6.3) */
+        .cl-alerts { display: flex; flex-direction: column; gap: .75rem; margin: -1.5rem auto 2rem; max-width: 46rem; }
+        .cl-alert { display: flex; align-items: center; gap: .9rem; text-decoration: none; border-radius: 1rem; padding: .9rem 1.1rem; border: 2px solid; font-weight: 700;
+                    box-shadow: 0 4px 10px -4px rgb(0 0 0 / .18); transition: transform .15s; }
+        .cl-alert:hover { transform: translateY(-2px); }
+        .cl-alert .ic { font-size: 1.6rem; line-height: 1; flex-shrink: 0; }
+        .cl-alert .tx { flex: 1; min-width: 0; }
+        .cl-alert .tx b { display: block; font-size: 1.05rem; }
+        .cl-alert .tx span { display: block; font-size: .85rem; font-weight: 600; opacity: .85; margin-top: 2px; }
+        .cl-alert .go { font-size: .8rem; font-weight: 800; text-transform: uppercase; letter-spacing: .06em; white-space: nowrap; border: 1.5px solid currentColor; border-radius: .6rem; padding: .35rem .6rem; }
+        .cl-alert.morning { color: #b91c1c; border-color: #ef4444; background: #fef2f2; }
+        .cl-alert.evening { color: #b45309; border-color: #f59e0b; background: #fffbeb; }
+        .cl-alert.queued  { color: #475569; border-color: #94a3b8; background: #f8fafc; }
+        .cl-alert.morning .ic { animation: clpulse 1.4s ease-in-out infinite; }
+        @keyframes clpulse { 0%,100% { transform: scale(1); } 50% { transform: scale(1.15); } }
+        .link-card .cl-tag { position: absolute; top: .9rem; right: .9rem; font-size: .72rem; font-weight: 800; padding: .25rem .55rem; border-radius: .5rem; color: #fff; background: #ef4444; letter-spacing: .02em; }
+        .link-card .cl-tag.evening { background: #f59e0b; }
         .link-card h2 { font-size: 1.5rem; font-weight: 700; margin-bottom: 0.5rem; transition: color 0.2s; }
         .link-card p { font-size: 1rem; color: #64748b; transition: color 0.2s; }
 
@@ -66,9 +83,11 @@
         </header>
 
         <main>
+            <!-- Ярлики «чек-лист за сьогодні не здано»: ранковий — з 9:00, вечірній — з 19:00, до 23:00 або поки не здано -->
+            <div id="clAlerts" class="cl-alerts hidden"></div>
             <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-8">
                 
-                <a href="checklist.html" class="link-card group">
+                <a href="checklist.html" id="checklistTile" class="link-card group">
                     <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor">
                         <path stroke-linecap="round" stroke-linejoin="round" d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
                     </svg>
@@ -211,6 +230,61 @@
                 : '— не увійшли —';
         });
         document.getElementById('logoutBtn').addEventListener('click', function () { QC.auth.logout(); });
+
+        // ---------- чек-лист: здано сьогодні? (3.6.3) ----------
+        // Ранковий («Початок зміни») має бути зданий до 9:00: з 9:00 до 23:00, поки його немає
+        // в журналі, на стартовій сторінці висить червоний ярлик. Вечірній («Кінець зміни») —
+        // жовтий ярлик з 19:00 до 23:00. Записи, що лежать у черзі на цьому пристрої, —
+        // сірий ярлик «у черзі». Стан — із сервера (журнал «Чек-лист»), не частіше ніж раз на 5 хв.
+        const CL_MORNING_FROM = 9 * 60, CL_EVENING_FROM = 19 * 60, CL_UNTIL = 23 * 60;
+        let clStatus = null, clLoadedAt = 0, clLoading = false, clQueued = { start: false, end: false };
+        function clMinutes(d) { return d.getHours() * 60 + d.getMinutes(); }
+        function clToday() { const d = new Date(); return ('0' + d.getDate()).slice(-2) + '.' + ('0' + (d.getMonth() + 1)).slice(-2) + '.' + d.getFullYear(); }
+        function clLoad(force) {
+            const ss = QC.auth.session && QC.auth.session();
+            if (!ss || !ss.token || clLoading) return Promise.resolve();
+            if (!force && clStatus && clStatus.date === clToday() && Date.now() - clLoadedAt < 5 * 60 * 1000) return Promise.resolve();
+            clLoading = true;
+            const queue = QC.outbox.all().then(list => {
+                const todayStart = new Date(); todayStart.setHours(0, 0, 0, 0);
+                clQueued = { start: false, end: false };
+                (list || []).forEach(r => {
+                    const p = r && r.payload;
+                    if (!p || p.type !== 'checklist' || (r.createdAt || 0) < todayStart.getTime()) return;
+                    if (p.stage === 'Початок зміни') clQueued.start = true;
+                    if (p.stage === 'Кінець зміни') clQueued.end = true;
+                });
+            }).catch(() => {});
+            return queue.then(() => QC.request('checklistStatus', {}, 30000)).then(r => { clStatus = r; clLoadedAt = Date.now(); })
+                .catch(() => { /* сервер старий чи немає звʼязку — ярликів не вигадуємо */ })
+                .then(() => { clLoading = false; clRender(); });
+        }
+        function clRender() {
+            const box = document.getElementById('clAlerts'), tile = document.getElementById('checklistTile');
+            const old = tile.querySelector('.cl-tag'); if (old) old.remove();
+            const now = clMinutes(new Date());
+            const fresh = clStatus && clStatus.date === clToday();
+            const items = [];
+            const one = (key, from, cls, ic, title, deadline) => {
+                if (!fresh || now < from || now >= CL_UNTIL || clStatus[key].done) return;
+                if (clQueued[key]) { items.push({ cls: 'queued', ic: '⏳', b: title + ' — у черзі на цьому пристрої', s: 'Звіт збережено, але ще не дійшов на сервер: потрібен звʼязок.', key: key }); return; }
+                items.push({ cls: cls, ic: ic, b: title + ' за сьогодні не здано', s: deadline, key: key });
+            };
+            one('start', CL_MORNING_FROM, 'morning', '⏰', 'Ранковий чек-лист', 'Звіт «Початок зміни» мав бути зданий до 9:00.');
+            one('end', CL_EVENING_FROM, 'evening', '🌙', 'Вечірній чек-лист', 'Звіт «Кінець зміни» — до 20:00.');
+            box.innerHTML = items.map(i => '<a class="cl-alert ' + i.cls + '" href="checklist.html#' + i.key + '"><span class="ic">' + i.ic + '</span><span class="tx"><b>' + i.b + '</b><span>' + i.s + '</span></span><span class="go">Відкрити</span></a>').join('');
+            box.classList.toggle('hidden', !items.length);
+            const red = items.find(i => i.cls !== 'queued');
+            if (red) {
+                const t = document.createElement('span');
+                t.className = 'cl-tag' + (red.cls === 'evening' ? ' evening' : '');
+                t.textContent = red.key === 'start' ? 'Ранок не здано' : 'Вечір не здано';
+                tile.appendChild(t);
+            }
+        }
+        QC.auth.onChange(session => { if (session && session.token) setTimeout(() => clLoad(true), 300); else { clStatus = null; clRender(); } });
+        setInterval(() => { clRender(); if (document.visibilityState === 'visible') clLoad(false); }, 60 * 1000);
+        document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') clLoad(false); });
 
         document.addEventListener('DOMContentLoaded', () => {
             const dateElement = document.getElementById('current-date');

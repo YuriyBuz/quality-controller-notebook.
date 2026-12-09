@@ -20,7 +20,7 @@
 //    • «Варки соусу» і «Мийки» пропускались завжди — вони лежать
 //      у цій самій таблиці, а не в окремій, як припускав код.
 // =========================================================================
-const FILE_VERSION_HISTORY = '3.6.2';   // версія цього файлу; /exec і selfTest() звіряють усі файли з CODE_VERSION
+const FILE_VERSION_HISTORY = '3.6.3';   // версія цього файлу; /exec і selfTest() звіряють усі файли з CODE_VERSION
 
 const HISTORY_TOTAL_LIMIT = 500;
 const HISTORY_PER_SECTION = 200;
