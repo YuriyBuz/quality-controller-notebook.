@@ -1507,7 +1507,7 @@ html[data-theme="light"]{
 
         // Сервер, з яким сторінка працює повністю (рішення по позиціях, умовне приймання, тестовий режим).
         // Старіший сервер запис прийме, але нових полів не збереже — тоді попередження вгорі сторінки.
-        const MIN_SERVER = '3.6.0';          // 3.6.0 — резерв номерів партій для складу, лист «📦 Партії на склад»
+        const MIN_SERVER = '3.6.2';          // 3.6.2 — лист складу автоматично під час запису, якщо «📦» не натискали
         function verLt(a, b) {
             const x = String(a).split('.').map(n => parseInt(n, 10) || 0), y = String(b).split('.').map(n => parseInt(n, 10) || 0);
             for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) < (y[i] || 0);
@@ -2643,7 +2643,7 @@ html[data-theme="light"]{
             btn.classList.toggle('sent', !!S.warehouseAt);
             btn.textContent = whBusy ? '📦 Надсилаємо складу…' : (S.warehouseAt ? '📦 Надіслати складу ще раз' : '📦 Партії на склад');
             hint.textContent = S.warehouseAt ? '✅ Складу надіслано ' + whTime(S.warehouseAt) + (S.warehouseBy ? ' · ' + S.warehouseBy : '') + '. Стан приймання склад бачить на сторінці «Приймання».'
-                : (r.ok ? 'Лист складу: хто приймає, дата й час, позиції з номерами партій і посилання на сторінку «Приймання». Рішення QC склад побачить там після відправки.' : r.why);
+                : (r.ok ? 'Лист складу: хто приймає, дата й час, позиції з номерами партій і посилання на сторінку «Приймання». Рішення QC склад побачить там після відправки. Не натиснете — лист піде автоматично під час запису, але вже наприкінці.' : r.why);
         }
         function notifyWarehouse() {
             const r = whReady();
@@ -2946,7 +2946,12 @@ html[data-theme="light"]{
             if (S.docsMode === 'common') h += '<div' + mark(S.common.docs) + '>📄 Документ якості — один на всі позиції: ' + esc(S.common.docs) + (S.commonDocs.length ? ' (' + S.commonDocs.length + ' стор.)' : '') + '</div>';
             if (d.headerEdits.length) h += '<div class="edit">✏️ Шапка: ' + esc(d.headerEdits.map(e => e.field + ': «' + e.ai + '» → «' + e.now + '»').join('; ')) + '</div>';
             if (d.excludedLines.length) h += '<div class="muted">Не входить у приймання: ' + esc(d.excludedLines.map(x => 'рядок ' + x.lineIndex + (x.reason ? ' (' + x.reason + ')' : '')).join(', ')) + '</div>';
-            h += S.test ? '<div class="warn"><b>🧪 ТЕСТ:</b> запис піде в аркуш «Вхідний контроль ТЕСТ», не в журнал; лист — з позначкою [ТЕСТ].</div></div>'
+            if (!S.test) {
+                h += S.warehouseAt ? '<div class="muted">📦 Складу надіслано ' + esc(whTime(S.warehouseAt)) + (S.warehouseBy ? ' · ' + esc(S.warehouseBy) : '') + ' — другого листа не буде.</div>'
+                    : (serverOlderThan('3.6.2') ? '<div class="warn">⚠️ Складу ще не надіслано номери партій. Сервер старий — лист сам не піде: закрийте огляд і натисніть «📦 Партії на склад».</div>'
+                        : '<div class="warn">⚠️ Складу ще не надіслано «📦 Партії на склад» — лист складу з номерами партій і рішенням QC піде автоматично під час запису.</div>');
+            }
+            h += S.test ? '<div class="warn"><b>🧪 ТЕСТ:</b> запис піде в аркуш «Вхідний контроль ТЕСТ», не в журнал; лист — з позначкою [ТЕСТ]; складу нічого не надсилається.</div></div>'
                 : '<div class="muted">Піде один лист про приймання: у вкладенні накладна і фото позицій з ❌, решта фото — посиланнями.</div></div>';
             return h;
         }
@@ -2973,6 +2978,9 @@ html[data-theme="light"]{
                 onResponse: (r) => { reply = r; },
                 onDone: (how) => {
                     if (how === 'sent' && reply) batchNotice(sent, reply);
+                    if (how === 'sent' && reply && reply.warehouse === 'sent') showToast('📦 Складу надіслано автоматично: номери партій і рішення QC');
+                    else if (how === 'sent' && reply && reply.warehouse === 'noRecipients') showToast('Лист складу не надіслано: немає адрес в аркуші «email склад»', true);
+                    else if (how === 'sent' && reply && reply.warehouse === 'failed') showToast('Лист складу не пішов (квота пошти чи збій) — повідомте адміністратора', true);
                     bumpToday(how);
                     closeModal('sendModal'); performReset(true); loadPending(); loadDrafts();
                 }

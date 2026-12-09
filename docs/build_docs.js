@@ -142,7 +142,7 @@ const srv = http.createServer((req, res) => {
   await until(board, () => document.querySelectorAll('#list .acc').length >= 1);
   await board.waitForTimeout(400);
   await board.evaluate(() => { document.querySelector('#list .acc').classList.remove('flash'); window.scrollTo(0, 0); });
-  await snap(board, 'board_desktop_progress.png', { clip: { x: 0, y: 0, width: 1280, height: 560 } });
+  await snap(board, 'board_desktop_progress.png', { clip: { x: 0, y: 0, width: 1280, height: 520 } });
 
   // ---------- контролер завершує ----------
   await shoot(card(1) + ' [data-strip="marking"] input'); await wait(300); await shoot(card(1) + ' [data-strip="docs"] input'); await wait(300);

@@ -11,7 +11,7 @@
 //  Якщо на пристрої ШІ не встиг (офлайн, збій), рядки лягають з «⏳», черга
 //  (Verify.gs) довершує звірку, і тоді ж іде той самий один лист.
 // =========================================================================
-const FILE_VERSION_INCOMING = '3.6.1';   // версія цього файлу; /exec і selfTest() звіряють усі файли з CODE_VERSION
+const FILE_VERSION_INCOMING = '3.6.2';   // версія цього файлу; /exec і selfTest() звіряють усі файли з CODE_VERSION
 
 const INCOMING_SHEET = 'Вхідний контроль';
 const INCOMING_TEST_SHEET = 'Вхідний контроль ТЕСТ';  // тестові приймання — окремо від журналу (3.4.0)
@@ -478,7 +478,7 @@ function writeIncoming_(data, session) {
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(30000)) throw fail_('BUSY', 'Сервер зайнятий іншим записом. Спробуйте ще раз.');
 
-  let view = null, pending = false, rows = [], meta = null, sheet = null, mailCol = 0, colRid = 0, batches = [];
+  let view = null, pending = false, rows = [], meta = null, sheet = null, mailCol = 0, colRid = 0, batches = [], warehouseJob = null;
   const rowNums = [];
   try {
     const book = dataSpreadsheet_();
@@ -521,6 +521,10 @@ function writeIncoming_(data, session) {
         if (df && df.sum.warehouseAt) warehouseMark = df.sum.warehouseAt + (df.sum.warehouseBy ? ' · ' + df.sum.warehouseBy : '');
       } catch (e) { /* без позначки */ }
     }
+    // 3.6.2: «📦 Партії на склад» не натискали — лист складу піде автоматично одразу після запису
+    const warehouseAuto = !acc.test && !warehouseMark;
+    if (warehouseAuto) warehouseMark = WAREHOUSE_AUTO_PENDING;
+    const warehouseInv = inv;
     const width = Math.max(colRecordId, colEmpId, Math.max.apply(null, config.extra.map(function (n) { return cols[n]; })));
 
     rows = acc.positions.map(function (p, i) {
@@ -579,6 +583,7 @@ function writeIncoming_(data, session) {
     } else {
       view = acceptanceViewFromRows_(rows, headerIndex_(sheet), meta, acc.test);
     }
+    if (warehouseAuto) warehouseJob = { inv: warehouseInv, whCol: cols['Склад повідомлено'] || 0 };
     logEvent_('info', 'write.ok', { actor: session.name, device: data.deviceId, section: 'incoming',
       details: (acc.test ? 'ТЕСТ · ' : '') + 'позицій: ' + rows.length + ', лист: ' + (pending ? 'після звірки ШІ' : 'надіслано') + ', ID ' + acc.id });
   } finally {
@@ -599,7 +604,47 @@ function writeIncoming_(data, session) {
       });
     }
   }
-  return { result: 'success', section: 'incoming', employee: session.journalName, rows: rows.length, mail: mail, batches: batches };
+  let warehouse = acc.test ? 'test' : 'already';
+  if (warehouseJob) {
+    warehouse = sendWarehouseOnWrite_(acc, session, warehouseJob.inv);
+    if (warehouseJob.whCol) {
+      const mark = warehouse.mark;
+      rowNums.forEach(function (r, k) {
+        const row = rowByValue_(sheet, colRid, acc.rowIds[k], r);
+        if (row) sheet.getRange(row, warehouseJob.whCol).setValue(sheetText_(mark));
+      });
+    }
+    warehouse = warehouse.status;
+    receivingBump_();
+  }
+  return { result: 'success', section: 'incoming', employee: session.journalName, rows: rows.length, mail: mail, batches: batches, warehouse: warehouse };
+}
+
+const WAREHOUSE_AUTO_PENDING = '⏳ лист складу — під час запису';
+/** Лист складу після запису, якщо кнопку «📦» не натискали. { status: sent|noRecipients|failed, mark } */
+function sendWarehouseOnWrite_(acc, session, inv) {
+  let list = [];
+  try { list = warehouseRecipients_(); } catch (e) { list = []; }
+  if (!list.length) {
+    logEvent_('warn', 'warehouse.noRecipients', { actor: session.name, section: 'incoming', details: acc.id + ': аркуш «' + WAREHOUSE_EMAIL_SHEET + '» порожній — лист складу не надіслано' });
+    return { status: 'noRecipients', mark: '— адрес складу немає' };
+  }
+  const positions = acc.positions.map(function (p) {
+    return { n: p.n, product: p.product, quantity: p.quantity, batch: p.batch, category: p.category, categoryLabel: CATEGORY_LABELS[p.category] || '',
+             decision: p.decision, decisionText: DECISIONS[p.decision] || '', condition: p.decision === 'conditional' ? (p.condition || 'очікується документ якості') : '',
+             conditionDue: p.decision === 'conditional' && p.conditionDue ? humanDate_(p.conditionDue) : '' };
+  });
+  const info = inv || {};
+  const mail = warehouseMail_({ final: true, id: acc.id, controller: session.journalName, time: humanDateTime_(acc.header.time) || acc.header.time,
+    supplier: acc.header.supplier || str2_(info['постачальник']), docNum: acc.header.docNum || str2_(info['номер']), docDate: str2_(info['дата']),
+    positions: positions, link: boardUrl_() + '#' + encodeURIComponent(acc.id) });
+  let ok = false;
+  try { ok = sendMailTo_(list, mail.subject, mail.text, [], 'incoming', 'Вхідний контроль', mail.html); }
+  catch (e) { logEvent_('error', 'warehouse.autoFailed', { section: 'incoming', details: acc.id + ': ' + e }); }
+  if (!ok) return { status: 'failed', mark: '❌ лист складу не пішов (квота чи збій) — див. «Журнал_подій»' };
+  logEvent_('info', 'warehouse.notified', { actor: session.name, section: 'incoming',
+    details: acc.id + ': ' + (acc.header.supplier || '—') + ', № ' + (acc.header.docNum || '—') + ', позицій ' + positions.length + ', адрес ' + list.length + ' (автоматично під час запису)' });
+  return { status: 'sent', mark: now_() + ' · ' + session.journalName + ' · автоматично під час запису' };
 }
 
 // ---------- один лист на приймання ----------
@@ -1477,7 +1522,9 @@ function receivingStatus_(ps, inProgress) {
 /** Лист складу: тема, текст, HTML. v: { id, controller, time, supplier, docNum, docDate, positions, link }. */
 function warehouseMail_(v) {
   const n = v.positions.length;
-  const subject = '📦 Партії: ' + (v.supplier || '—') + ', № ' + (v.docNum || '—') + (v.docDate ? ' від ' + v.docDate : '') + ' — ' + n + ' ' + (n === 1 ? 'позиція' : (n < 5 ? 'позиції' : 'позицій')) + ' (приймання QC триває)';
+  const subject = '📦 Партії: ' + (v.supplier || '—') + ', № ' + (v.docNum || '—') + (v.docDate ? ' від ' + v.docDate : '') + ' — ' + n + ' ' + (n === 1 ? 'позиція' : (n < 5 ? 'позиції' : 'позицій')) +
+    (v.final ? ' (приймання завершено)' : ' (приймання QC триває)');
+  if (v.final) return warehouseFinalMail_(v, subject);
   let text = 'ПРИЙМАННЯ СИРОВИНИ — для складу\n';
   text += 'Приймає: ' + (v.controller || '—') + '\nДата і час: ' + (v.time || '—') + '\n';
   text += 'Постачальник: ' + (v.supplier || '—') + '\nДокумент: № ' + (v.docNum || '—') + (v.docDate ? ' від ' + v.docDate : '') + '\n\n';
@@ -1501,6 +1548,43 @@ function warehouseMail_(v) {
   html += '<p style="margin:0;color:#64748b;font-size:12px">Приймання QC ще триває: рішення по кожній позиції (прийнято / умовно / повернення) з\'явиться на сторінці, щойно контролер його завершить; сторінка оновлюється сама. Вхід — за вашим PIN.</p></div>';
   return { subject: subject, text: text, html: html };
 }
+/**
+ * Лист складу, коли приймання вже записано, а «📦 Партії на склад» не натискали (3.6.2):
+ * ті самі номери партій і одразу рішення QC по кожній позиції.
+ */
+function warehouseFinalMail_(v, subject) {
+  const esc = esc_;
+  const decLine = function (p) {
+    return (p.decisionText || '—') + (p.decision === 'conditional' ? ' — ' + (p.condition || 'очікується документ якості') + (p.conditionDue ? ' (до ' + p.conditionDue + ')' : '') : '');
+  };
+  let text = 'ПРИЙМАННЯ СИРОВИНИ ЗАВЕРШЕНО — для складу\n';
+  text += 'Приймав: ' + (v.controller || '—') + '\nДата і час: ' + (v.time || '—') + '\n';
+  text += 'Постачальник: ' + (v.supplier || '—') + '\nДокумент: № ' + (v.docNum || '—') + (v.docDate ? ' від ' + v.docDate : '') + '\n\n';
+  v.positions.forEach(function (p) {
+    text += p.n + '. ' + p.product + ' — ' + (p.quantity || '—') + ' — партія ' + (p.batch || '—') + (p.categoryLabel ? ' (' + p.categoryLabel.toLowerCase() + ')' : '') + '\n';
+    text += '   Рішення QC: ' + decLine(p) + '\n';
+  });
+  text += '\nСтан приймання — на сторінці (умови й повернення оновлюються там):\n' + v.link + '\n\n';
+  text += 'Лист надіслано автоматично під час запису приймання: контролер не надсилав складу номери партій заздалегідь. Вхід на сторінку — за вашим PIN.\n';
+  const color = function (p) { return { accepted: '#0B7047', conditional: '#9A5B00', returned: '#C01741' }[p.decision] || '#334155'; };
+  const td = 'border:1px solid #cbd5e1';
+  let html = '<div style="font-family:Arial,sans-serif;font-size:14px;color:#111">';
+  html += '<p style="margin:0 0 6px;font-size:16px"><b>📦 Приймання сировини завершено — для складу</b></p>';
+  html += '<p style="margin:0 0 12px;color:#444">Приймав: <b>' + esc(v.controller || '—') + '</b> · ' + esc(v.time || '—') + '<br>Постачальник: <b>' + esc(v.supplier || '—') + '</b> · документ № ' + esc(v.docNum || '—') + (v.docDate ? ' від ' + esc(v.docDate) : '') + '</p>';
+  html += '<table cellpadding="6" cellspacing="0" style="border-collapse:collapse;border:1px solid #cbd5e1;min-width:520px"><tr style="background:#e0f2f1">' +
+          '<th style="' + td + ';text-align:left">№</th><th style="' + td + ';text-align:left">Товар</th><th style="' + td + ';text-align:left">Кількість</th><th style="' + td + ';text-align:left">Партія внутр.</th><th style="' + td + ';text-align:left">Рішення QC</th></tr>';
+  v.positions.forEach(function (p) {
+    html += '<tr><td style="' + td + '">' + p.n + '</td><td style="' + td + '">' + esc(p.product) + (p.categoryLabel ? ' <span style="color:#64748b">· ' + esc(p.categoryLabel.toLowerCase()) + '</span>' : '') + '</td>' +
+            '<td style="' + td + '">' + esc(p.quantity || '—') + '</td><td style="' + td + ';font-size:16px"><b>' + esc(p.batch || '—') + '</b></td>' +
+            '<td style="' + td + ';color:' + color(p) + '"><b>' + esc(p.decisionText || '—') + '</b>' +
+            (p.decision === 'conditional' ? '<br><span style="font-size:12px;color:#444">' + esc(p.condition || 'очікується документ якості') + (p.conditionDue ? ' · до ' + esc(p.conditionDue) : '') + '</span>' : '') + '</td></tr>';
+  });
+  html += '</table>';
+  html += '<p style="margin:16px 0 6px"><a href="' + esc(v.link) + '" style="display:inline-block;background:#0A62C4;color:#fff;text-decoration:none;padding:10px 16px;border-radius:8px;font-weight:bold">Відкрити стан приймання</a></p>';
+  html += '<p style="margin:0;color:#64748b;font-size:12px">Лист надіслано автоматично під час запису приймання: контролер не надсилав складу номери партій заздалегідь. Коли умову закриють, стан на сторінці оновиться сам. Вхід — за вашим PIN.</p></div>';
+  return { subject: subject, text: text, html: html };
+}
+
 function handleNotifyWarehouse_(data, session) {
   requireIncoming_();
   const id = str2_(data.id);

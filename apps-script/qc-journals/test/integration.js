@@ -1385,6 +1385,8 @@ group('W. 3.5.0: незавершені приймання на сервері, 
   const filler = inc2.rows[inc2.rows.length - 1].slice(); filler[inc2.rows[0].indexOf('Рішення')] = '✅ Прийнято'; filler[inc2.rows[0].indexOf('recordId')] = 'x';
   for (let i = 0; i < 3100; i++) inc2.rows.push(filler.slice());
   const lp = env2.__post({ action: 'listPending', token: t2, deviceId: 'tab-1' });
+  ok('W11 (3.6.2) без адрес складу запис іде, лист складу пропускається: «— адрес складу немає», у журналі подій warehouse.noRecipients', w.warehouse === 'noRecipients'
+     && book.getSheetByName('Журнал_подій').rows.some(r => r[2] === 'warehouse.noRecipients'), w.warehouse);
   ok('W10 умовне приймання 3100 рядків тому — і далі «чекає документа»', lp.items.length === 1 && lp.items[0].supplier === 'Давній' && lp.items[0].overdue === true, lp.items.length);
 }
 
@@ -1464,8 +1466,26 @@ group('X. 3.6.0: резерв партій для складу, лист «📦 
   const w3 = env.__post({ type: 'incoming', token: tokA, deviceId: 'tab-1', recordId: 'acc-z', acceptanceId: 'acc-z', time: '08.12.2026, 11:00', supplier: 'Інший', docNum: '5', transport: { check: '✅ Відповідає' }, files: [],
     positions: [wpos(undefined, 'ADD-D-002 Консервант', '', { batchAuto: true })] });
   ok('X7 приймання без резерву (стара сторінка): оминає чужий резерв 6340 і використані → 6343', w3.batches[0].batch === '6343', JSON.stringify(w3.batches));
+  const am = env.__state.sent[env.__state.sent.length - 1];
+  const rz = inc.rows[inc.rows.length - 1];
+  ok('X7 «📦» не натискали → лист складу пішов автоматично під час запису: «приймання завершено», партія 6343, рішення QC, посилання на картку', w3.warehouse === 'sent'
+     && am.to === 'sklad1@test.ua,sklad2@test.ua' && am.subject === '📦 Партії: Інший, № 5 — 1 позиція (приймання завершено)' && /1\. ADD-D-002 Консервант — 25 кг — партія 6343/.test(am.body)
+     && /Рішення QC: ✅ Прийнято/.test(am.body) && /автоматично під час запису/.test(am.body) && am.htmlBody.indexOf('QC_Receiving_Board.html#acc-z') !== -1 && /Рішення QC<\/th>/.test(am.htmlBody), JSON.stringify({ w: w3.warehouse, s: am && am.subject }));
+  ok('X7 у журналі «Склад повідомлено»: коли · хто · автоматично під час запису; у журналі подій — warehouse.notified', /^\d{2}\.\d{2}\.\d{4} \d{2}:\d{2}:\d{2} · Попадюк А\.М\. · автоматично під час запису$/.test(rz[ix('Склад повідомлено')])
+     && book.getSheetByName('Журнал_подій').rows.some(r => r[2] === 'warehouse.notified' && /acc-z.*автоматично/.test(r[6])), rz[ix('Склад повідомлено')]);
+  ok('X7 приймання, якому склад уже надсилали кнопкою, другого листа не отримало (warehouse: already)', w.warehouse === 'already');
+  const sentC = env.__state.sent.length;
+  const wc = env.__post({ type: 'incoming', token: tokA, deviceId: 'tab-1', recordId: 'acc-c', acceptanceId: 'acc-c', time: '08.12.2026, 12:00', supplier: 'Умовний', docNum: '7', transport: { check: '✅ Відповідає' }, files: [],
+    positions: [wpos(undefined, 'ADD-D-001 Антиоксидант', '', { batchAuto: true, decision: 'conditional', condition: 'очікується документ якості', conditionDue: '2026-12-15', checkDocs: '❌ Відсутні/Не коректні', docsAbsent: true }),
+                wpos(undefined, 'ADD-D-002 Консервант', '', { batchAuto: true, decision: 'returned' })] });
+  const cm = env.__state.sent.slice(sentC).find(x => /📦/.test(x.subject));
+  ok('X7 автоматичний лист з умовою і поверненням: «⚠️ Прийнято умовно — очікується документ якості (до 15.12.2026)», «❌ Повернення»', wc.warehouse === 'sent' && cm
+     && /Рішення QC: ⚠️ Прийнято умовно — очікується документ якості \(до 15\.12\.2026\)/.test(cm.body) && /Рішення QC: ❌ Повернення/.test(cm.body), cm && cm.body);
+  const wt = env.__post({ type: 'incoming', token: tokA, deviceId: 'tab-1', recordId: 'acc-tt', acceptanceId: 'acc-tt', test: true, time: '08.12.2026, 12:30', supplier: 'Тест', docNum: '8', transport: { check: '✅ Відповідає' }, files: [],
+    positions: [wpos(undefined, 'ADD-D-001 Антиоксидант', '', { batchAuto: true })] });
+  ok('X7 тестове приймання: лист складу не йде і під час запису', wt.warehouse === 'test' && !env.__state.sent.slice(sentC).some(x => /Тест/.test(x.subject) && /📦/.test(x.subject)));
   env.__post({ action: 'deleteDraft', token: tokB, deviceId: 'tab-2', id: 'acc-y' });
-  ok('X8 видалення незавершеного скасовує його резерв; номер 6340 не повертається — наступний 6344', rrow('m1')[6] === 'скасовано' && env.suggestRawBatch_() === 6344, rrow('m1')[6] + ' next=' + env.suggestRawBatch_());
+  ok('X8 видалення незавершеного скасовує його резерв; номер 6340 не повертається — наступний 6346 (6344, 6345 — у прийманні acc-c)', rrow('m1')[6] === 'скасовано' && env.suggestRawBatch_() === 6346, rrow('m1')[6] + ' next=' + env.suggestRawBatch_());
 
   const lr2 = env.__post({ action: 'listReceiving', token: tokW.token, deviceId: 'tab-w', days: 1 });
   const jx = lr2.items.find(i => i.id === 'acc-x');
