@@ -11,7 +11,7 @@
 //  Якщо на пристрої ШІ не встиг (офлайн, збій), рядки лягають з «⏳», черга
 //  (Verify.gs) довершує звірку, і тоді ж іде той самий один лист.
 // =========================================================================
-const FILE_VERSION_INCOMING = '3.6.3';   // версія цього файлу; /exec і selfTest() звіряють усі файли з CODE_VERSION
+const FILE_VERSION_INCOMING = '3.7.0';   // версія цього файлу; /exec і selfTest() звіряють усі файли з CODE_VERSION
 
 const INCOMING_SHEET = 'Вхідний контроль';
 const INCOMING_TEST_SHEET = 'Вхідний контроль ТЕСТ';  // тестові приймання — окремо від журналу (3.4.0)
@@ -74,116 +74,97 @@ function handleMatchInvoiceLines_(data) {
 }
 
 // =========================================================================
-//  ВНУТРІШНІЙ НОМЕР ПАРТІЇ СИРОВИНИ (3.4.1)
-//  Сторінка лише пропонує номер (при розпізнаванні накладної). Остаточний
-//  присвоює сервер під час запису, під блокуванням: два одночасні приймання
-//  не отримають однаковий номер. Номер, який контролер ввів сам, лишається,
-//  якщо він вільний; зайнятий — замінюється наступним вільним (у листі й
-//  у відповіді сторінці видно «було → стало»).
+//  ВНУТРІШНІЙ НОМЕР ПАРТІЇ (3.7.0) — одна нумерація для сировини, тари й етикетки
+//  Чотири цифри; щороку з 01.01 нумерація починається з 0000. 2026 рік — продовження
+//  з 7000 (до 3.7.0 сировина мала 63xx–66xx, тара — дату приймання, етикетка — партію
+//  виробника). Номер видає лише сервер, під блокуванням: під час збереження незавершеного
+//  приймання (резерв, 3.6.0) або, якщо резерву не було, під час запису в журнал. Кожен
+//  виданий номер — рядок в аркуші «Резерв партій» з роком нумерації; цей аркуш і є
+//  лічильником: наступний номер = найбільший цього року + 1. Журнал для лічильника не
+//  читається — там старі номери й партії виробника, що збили б нумерацію (так у 3.4.1
+//  з'явились 9825602, 9825603). Пропуски (скасований резерв) не заповнюються: номер, що вже
+//  побував у листі складу, не дістається іншому товару.
+//  Партія виробника тепер окремо — колонка «Партія виробника» (див. writeIncoming_).
 // =========================================================================
-const RAW_BATCH_RE = /^\d{3,7}$/;
-const RAW_BATCH_SCAN_ROWS = 3000;
-// Поточна нумерація (3.4.3): медіана останніх 40 номерів. Номер, що на 500+ більший за неї, —
-// не наша нумерація (партія виробника, одруківка 63390 замість 6339): на «наступний» не впливає.
-// 28.01.2026 у партію цукру вписали 9825601 — і 3.4.1 почала видавати 9825602, 9825603…
-const RAW_SEQ_RECENT = 40;
-const RAW_SEQ_SPAN = 500;
+const BATCH_CATEGORIES = ['raw', 'packaging', 'label'];
+const BATCH_YEAR_START = { 2026: 7000 };     // перший номер року; решта років — з 0000
+const RESERVE_NUM_RE = /^\d{1,5}$/;
 
-/** Найбільший номер поточної нумерації в списку (у порядку рядків) і межа «нашої» нумерації. */
-function rawSequence_(list) {
-  if (!list.length) return { max: 0, limit: Infinity };
-  const recent = list.slice(-RAW_SEQ_RECENT).sort(function (a, b) { return a - b; });
-  const limit = recent[Math.floor(recent.length / 2)] + RAW_SEQ_SPAN;
-  let max = 0;
-  list.forEach(function (n) { if (n <= limit && n > max) max = n; });
-  return { max: max, limit: limit };
+function batchCategory_(cat) { return BATCH_CATEGORIES.indexOf(String(cat || '')) !== -1; }
+function batchYear_() { return Number(Utilities.formatDate(new Date(), TIMEZONE, 'yyyy')); }
+function batchStart_(year) { return BATCH_YEAR_START[year] !== undefined ? BATCH_YEAR_START[year] : 0; }
+/** 42 → «0042»; п'ятизначний (якщо рік колись перевалить за 9999) — як є. */
+function batchText_(n) { const s = String(n); return s.length < 4 ? ('0000' + s).slice(-4) : s; }
+/** Текст, схожий на число чи дату, — у клітинку як текст: «0042» не стане 42, «28.06.2026» — датою. */
+function textCell_(v) { const s = str2_(v); return s && /^[\d\s.,:\/\-]+$/.test(s) ? "'" + s : s; }
+
+/** Наступний номер нумерації року year — за аркушем резерву (рядки без «Рік» — номери до 3.7.0). */
+function batchNext_(sheet, year) {
+  let max = -1;
+  reserveRows_(sheet).forEach(function (r) {
+    if (Number(r.year) !== year || !RESERVE_NUM_RE.test(r.batch)) return;
+    const n = parseInt(r.batch, 10);
+    if (n > max) max = n;
+  });
+  return Math.max(batchStart_(year), max + 1);
 }
 
-/**
- * Номери партій сировини, що вже зайняті: у журналі і (3.6.0) заброньовані для інших
- * приймань — { used: {6338: true}, list: [...], max: 6338, limit }. excludeAccId — чиї
- * резерви не рахувати (власні номери приймання, яке зараз бронює чи записує).
- */
-function rawBatchesUsed_(sheet, excludeAccId) {
-  const out = { used: {}, list: [], max: 0, limit: Infinity };
-  if (sheet && sheet.getLastRow() >= 2) {
-    const h = headerIndex_(sheet);
-    const ci = h['Категорія'], bi = h['Партія'];
-    if (ci !== undefined && bi !== undefined) {
-      const last = sheet.getLastRow(), first = Math.max(2, last - RAW_BATCH_SCAN_ROWS + 1);
-      const lo = Math.min(ci, bi);
-      sheet.getRange(first, lo + 1, last - first + 1, Math.abs(ci - bi) + 1).getValues().forEach(function (r) {
-        const b = cellStr_(r[bi - lo]).trim();
-        if (String(r[ci - lo]).trim() !== 'raw' || !RAW_BATCH_RE.test(b)) return;
-        const n = parseInt(b, 10);
-        out.used[n] = true;
-        out.list.push(n);
-      });
-    }
-  }
-  reservedBatches_(excludeAccId).forEach(function (n) { if (!out.used[n]) { out.used[n] = true; out.list.push(n); } });
-  const seq = rawSequence_(out.list);
-  out.max = seq.max; out.limit = seq.limit;
-  return out;
-}
-
-/** Наступний внутрішній номер партії сировини — пропозиція для сторінки. */
-function suggestRawBatch_() {
+/** Наступний номер — лише для показу (selfTest, підказки); нічого не бронює. */
+function suggestBatch_() {
   try {
-    const u = rawBatchesUsed_(dataSpreadsheet_().getSheetByName(INCOMING_SHEET));
-    return u.max ? u.max + 1 : null;
+    const year = batchYear_();
+    return batchText_(batchNext_(dataSpreadsheet_().getSheetByName(RESERVE_SHEET), year));
   } catch (e) { return null; }
 }
 
 /**
- * Остаточні номери для позицій-сировини (викликати під блокуванням запису).
- * p.batchAuto — номер підставила сторінка, контролер його не чіпав.
- * Повертає [{ n, product, batch, from }] — from, якщо номер змінено.
+ * Видати номер (під блокуванням): рядок в аркуші резерву. ctx = { sheet, year, next, stamp, who }.
+ * status — «резерв» (незавершене приймання) або «використано» (номер видано під час запису).
  */
-function assignRawBatches_(acc) {
-  const raws = acc.positions.filter(function (p) { return p.category === 'raw'; });
-  if (!raws.length) return [];
+function issueBatch_(ctx, accId, p, status) {
+  const batch = batchText_(ctx.next++);
+  appendByHeader_(ctx.sheet, {
+    'ID приймання': accId, 'Ключ позиції': str2_(p.key), 'Товар': str2_(p.product), 'Партія': textCell_(batch),
+    'Зарезервовано': ctx.stamp, 'Хто': ctx.who, 'Статус': status, 'Оновлено': ctx.stamp, 'Рік': ctx.year, 'Категорія': str2_(p.category)
+  });
+  return batch;
+}
+function appendByHeader_(sheet, values) {
+  const h = headerIndex_(sheet);
+  const row = [];
+  while (row.length < sheet.getLastColumn()) row.push('');
+  Object.keys(values).forEach(function (name) { if (h[name] !== undefined) row[h[name]] = sheetText_(values[name]); });
+  sheet.appendRow(row);
+}
+function batchCtx_(sheet, who) {
+  const year = batchYear_();
+  return { sheet: sheet, year: year, next: batchNext_(sheet, year), stamp: now_(), who: who || '' };
+}
+
+/**
+ * Остаточні номери позицій під час запису в журнал (викликати під блокуванням).
+ * Заброньований номер (3.6.0) — остаточний: склад його вже знає. Решта отримує наступний
+ * номер нумерації. Номер, який прислала сторінка, сервер не бере: з 3.7.0 його не вводять
+ * руками, а стара сторінка присилала лише пропозицію чи дату. Повертає
+ * [{ n, product, batch, from }] — from, якщо сторінка показувала інший номер.
+ */
+function assignBatches_(acc, who) {
+  const list = acc.positions.filter(function (p) { return batchCategory_(p.category); });
+  if (!list.length) return [];
   const book = dataSpreadsheet_();
-  const u = rawBatchesUsed_(book.getSheetByName(INCOMING_SHEET), acc.id);
-  // заброньовані для цього приймання (3.6.0) — склад їх уже знає, тож вони остаточні
-  const res = acc.test ? {} : reservationsOf_(book.getSheetByName(RESERVE_SHEET), acc.id);
-  if (acc.test) {
-    const t = rawBatchesUsed_(book.getSheetByName(INCOMING_TEST_SHEET));
-    Object.keys(t.used).forEach(function (k) { u.used[k] = true; });
-    const seq = rawSequence_(u.list.concat(t.list));
-    u.max = seq.max; u.limit = seq.limit;
-  }
-  const mine = {};
-  const need = [];
-  // 1) ручні номери: вільний лишається, зайнятий (у журналі чи двічі в цьому прийманні) — на заміну
-  raws.forEach(function (p) {
+  // тестове приймання номер лише показує: у нумерації він не займається
+  const sheet = acc.test ? book.getSheetByName(RESERVE_SHEET) : reserveSheet_();
+  const res = acc.test ? {} : reservationsOf_(sheet, acc.id);
+  const ctx = batchCtx_(sheet, who);
+  const taken = {};
+  list.forEach(function (p) {
     p.batchSent = p.batch;
     const r = p.key && res[p.key];
-    if (r && RAW_BATCH_RE.test(r.batch) && !u.used[parseInt(r.batch, 10)] && !mine[parseInt(r.batch, 10)]) {
-      const rn = parseInt(r.batch, 10);
-      p.batch = r.batch; p.batchAuto = false; mine[rn] = true;
-      if (rn > u.max && rn <= u.limit) u.max = rn;
-      return;
-    }
-    if (p.batchAuto || !p.batch) { need.push(p); return; }
-    if (!RAW_BATCH_RE.test(p.batch)) return;                 // «б/н», «12-А» — не наша нумерація, не чіпаємо
-    const n = parseInt(p.batch, 10);
-    if (u.used[n] || mine[n]) { need.push(p); return; }
-    mine[n] = true;
-    if (n > u.max && n <= u.limit) u.max = n;                // далекий ручний номер нумерацію не зсуває
+    if (r && r.batch && !taken[r.batch]) p.batch = r.batch;
+    else p.batch = acc.test ? batchText_(ctx.next++) : issueBatch_(ctx, acc.id, p, RESERVE_USED);
+    taken[p.batch] = true;
   });
-  // 2) решта — наступні вільні по порядку позицій; без історії нумерації нічого не вигадуємо
-  if (u.max) {
-    let next = u.max + 1;
-    acc.positions.forEach(function (p) {
-      if (need.indexOf(p) === -1) return;
-      while (u.used[next] || mine[next]) next++;
-      p.batch = String(next);
-      mine[next] = true;
-      next++;
-    });
-  }
-  return raws.map(function (p) {
+  return list.map(function (p) {
     const changed = p.batchSent && p.batchSent !== p.batch;
     return { n: p.n, lineIndex: p.lineIndex, product: p.product, batch: p.batch, from: changed ? p.batchSent : '' };
   });
@@ -261,11 +242,15 @@ function handleCheckPosition_(data, session) {
 // резерв (позицію виключили, категорію змінили, приймання видалили) номер не повертає:
 // пропуск у нумерації безпечніший за один номер на двох товарах.
 const RESERVE_SHEET = 'Резерв партій';
-const RESERVE_COLS = ['ID приймання', 'Ключ позиції', 'Товар', 'Партія', 'Зарезервовано', 'Хто', 'Статус', 'Оновлено'];
+const RESERVE_COLS = ['ID приймання', 'Ключ позиції', 'Товар', 'Партія', 'Зарезервовано', 'Хто', 'Статус', 'Оновлено', 'Рік', 'Категорія'];   // «Рік», «Категорія» — 3.7.0
 const RESERVE_ACTIVE = 'резерв', RESERVE_USED = 'використано', RESERVE_CANCELLED = 'скасовано';
 const RESERVE_SCAN_ROWS = 3000;
 
-function reserveSheet_() { return ensureSheet_(dataSpreadsheet_(), RESERVE_SHEET, RESERVE_COLS); }
+function reserveSheet_() {
+  const sheet = ensureSheet_(dataSpreadsheet_(), RESERVE_SHEET, RESERVE_COLS);
+  ensureColumn_(sheet, 'Рік'); ensureColumn_(sheet, 'Категорія');      // аркуш 3.6.x — без цих колонок
+  return sheet;
+}
 /** Рядки резерву (останні RESERVE_SCAN_ROWS): { row, id, key, product, batch, status, h }. */
 function reserveRows_(sheet) {
   if (!sheet || sheet.getLastRow() < 2) return [];
@@ -273,23 +258,9 @@ function reserveRows_(sheet) {
   const last = sheet.getLastRow(), first = Math.max(2, last - RESERVE_SCAN_ROWS + 1);
   return sheet.getRange(first, 1, last - first + 1, sheet.getLastColumn()).getValues().map(function (v, i) {
     const g = function (n) { return h[n] === undefined ? '' : cellStr_(v[h[n]]).trim(); };
-    return { row: first + i, id: g('ID приймання'), key: g('Ключ позиції'), product: g('Товар'), batch: g('Партія'), status: g('Статус'), h: h };
+    return { row: first + i, id: g('ID приймання'), key: g('Ключ позиції'), product: g('Товар'), batch: g('Партія'), status: g('Статус'),
+             year: g('Рік'), category: g('Категорія'), h: h };
   });
-}
-/**
- * Номери з аркуша резерву, які не можна видавати: чинні резерви інших приймань і всі
- * скасовані чи використані (номер, що вже побував у листі складу, не дістається нікому
- * вдруге). Не рахуються лише чинні резерви самого приймання excludeAccId.
- */
-function reservedBatches_(excludeAccId) {
-  let sheet = null;
-  try { sheet = dataSpreadsheet_().getSheetByName(RESERVE_SHEET); } catch (e) { return []; }
-  const out = [];
-  reserveRows_(sheet).forEach(function (r) {
-    if (!RAW_BATCH_RE.test(r.batch) || (r.status === RESERVE_ACTIVE && excludeAccId && r.id === excludeAccId)) return;
-    out.push(parseInt(r.batch, 10));
-  });
-  return out;
 }
 /** Чинні резерви одного приймання: ключ позиції → рядок резерву. */
 function reservationsOf_(sheet, accId) {
@@ -303,47 +274,35 @@ function setReserveStatus_(sheet, r, status) {
   if (r.h['Оновлено'] !== undefined) sheet.getRange(r.row, r.h['Оновлено'] + 1).setValue(now_());
 }
 /**
- * Під блокуванням, зі стану незавершеного приймання: сировині з товаром — номер із нумерації
- * (журнал + чужі резерви); позиціям, що перестали бути сировиною або виключені, резерв
+ * Під блокуванням, зі стану незавершеного приймання: позиції з категорією (сировина, тара,
+ * етикетка) і товаром — номер із нумерації; виключеним і без товару чи категорії резерв
  * скасовується. Записує номери в позиції стану (batch, batchReserved) і повертає
  * { ключ позиції: номер } — сторінка показує їх як остаточні.
  */
-function reserveRawBatches_(accId, st, who) {
+function reserveBatches_(accId, st, who) {
   const sheet = reserveSheet_();
   const mine = reservationsOf_(sheet, accId);
   const out = {};
-  const live = function (p) { return !!(p && !p.excluded && p.category === 'raw' && str2_(p.product)); };
+  const live = function (p) { return !!(p && !p.excluded && batchCategory_(p.category) && str2_(p.product)); };
   Object.keys(mine).forEach(function (key) {
     const p = st.positions.filter(function (x) { return x && x.key === key; })[0];
     if (live(p)) {
       out[key] = mine[key].batch;
       if (str2_(p.product) !== mine[key].product && mine[key].h['Товар'] !== undefined) sheet.getRange(mine[key].row, mine[key].h['Товар'] + 1).setValue(sheetText_(str2_(p.product)));
+      if (str2_(p.category) !== mine[key].category && mine[key].h['Категорія'] !== undefined) sheet.getRange(mine[key].row, mine[key].h['Категорія'] + 1).setValue(str2_(p.category));
     } else {
       setReserveStatus_(sheet, mine[key], RESERVE_CANCELLED);
     }
   });
   const need = st.positions.filter(function (p) { return live(p) && str2_(p.key) && !out[p.key]; });
   if (need.length) {
-    const u = rawBatchesUsed_(dataSpreadsheet_().getSheetByName(INCOMING_SHEET), accId);
-    Object.keys(out).forEach(function (key) {                 // власні чинні резерви теж зайняті
-      const n = parseInt(out[key], 10);
-      if (RAW_BATCH_RE.test(out[key])) { u.used[n] = true; if (n > u.max && n <= u.limit) u.max = n; }
-    });
-    if (u.max) {                                   // без історії нумерації нічого не вигадуємо
-      const stamp = now_();
-      let next = u.max + 1;
-      need.forEach(function (p) {
-        while (u.used[next]) next++;
-        out[p.key] = String(next); u.used[next] = true;
-        sheet.appendRow([accId, p.key, str2_(p.product), String(next), stamp, who, RESERVE_ACTIVE, stamp].map(sheetText_));
-        next++;
-      });
-    }
+    const ctx = batchCtx_(sheet, who);
+    need.forEach(function (p) { out[p.key] = issueBatch_(ctx, accId, p, RESERVE_ACTIVE); });
   }
   st.positions.forEach(function (p) {
     if (!p) return;
     if (p.key && out[p.key]) { p.batch = out[p.key]; p.batchReserved = true; }
-    else if (p.batchReserved) p.batchReserved = false;
+    else if (p.batchReserved) { p.batchReserved = false; p.batch = ''; }
   });
   return out;
 }
@@ -353,7 +312,7 @@ function finishReservations_(accId, positions) {
   if (!sheet) return;
   const mine = reservationsOf_(sheet, accId);
   Object.keys(mine).forEach(function (key) {
-    const p = positions.filter(function (x) { return x.key === key && x.category === 'raw'; })[0];
+    const p = positions.filter(function (x) { return x.key === key && batchCategory_(x.category); })[0];
     setReserveStatus_(sheet, mine[key], p && String(p.batch) === mine[key].batch ? RESERVE_USED : RESERVE_CANCELLED);
   });
 }
@@ -364,6 +323,10 @@ function cancelReservations_(accId) {
   Object.keys(mine).forEach(function (key) { setReserveStatus_(sheet, mine[key], RESERVE_CANCELLED); });
   return Object.keys(mine).length;
 }
+
+// 3.7.0: тара й етикетка — без органолептики; у журнал іде «—»
+const NO_ORGANOLEPTIC = { packaging: true, label: true };
+const ORGANOLEPTIC_NA = '—';
 
 function normalizeIncoming_(d) {
   const id = str2_(d.acceptanceId || d.recordId) || Utilities.getUuid();
@@ -383,10 +346,12 @@ function normalizeIncoming_(d) {
       return {
         n: i + 1, lineIndex: parseInt(p.lineIndex, 10) || 0, key: str2_(p.key),
         product: str2_(p.product), category: str2_(p.category), batch: str2_(p.batch), batchAuto: p.batchAuto === true, quantity: str2_(p.quantity),
+        mBatch: str2_(p.mBatch),                // партія виробника, як її підтвердив контролер (3.7.0)
         prodDate: str2_(p.prodDate), expDate: str2_(p.expDate),
-        checkPackage: str2_(p.checkPackage), checkMarking: str2_(p.checkMarking), checkDocs: str2_(p.checkDocs), checkOrganoleptic: str2_(p.checkOrganoleptic),
+        checkPackage: str2_(p.checkPackage), checkMarking: str2_(p.checkMarking), checkDocs: str2_(p.checkDocs),
+        checkOrganoleptic: NO_ORGANOLEPTIC[str2_(p.category)] ? ORGANOLEPTIC_NA : str2_(p.checkOrganoleptic),
         comment: str2_(p.comment), docsAbsent: !!p.docsAbsent || (str2_(p.checkDocs).indexOf('❌') !== -1 && !docs.length && !docsCommon),
-        marking: arr_(p.marking), docs: docs, docsCommon: docsCommon, cp: { package: arr_(cp.package), organoleptic: arr_(cp.organoleptic) },
+        marking: arr_(p.marking), docs: docs, docsCommon: docsCommon, cp: { package: arr_(cp.package), organoleptic: NO_ORGANOLEPTIC[str2_(p.category)] ? [] : arr_(cp.organoleptic) },
         extraction: p.extraction && typeof p.extraction === 'object' ? p.extraction : null, edits: arr_(p.edits),
         decision: DECISIONS[str2_(p.decision)] ? str2_(p.decision) : '', condition: str2_(p.condition), conditionDue: str2_(p.conditionDue),
         otherDocs: arr_(p.otherDocs)            // інші супровідні документи (3.5.0): ТТН, ветсвідоцтво, декларація…
@@ -408,7 +373,8 @@ function normalizeIncoming_(d) {
       n: 1, lineIndex: (d.invoiceCheck && parseInt(d.invoiceCheck.lineIndex, 10)) || 0,
       product: str2_(d.product), category: str2_(d.category), batch: str2_(d.batch), quantity: str2_(d.quantity),
       prodDate: str2_(d.prodDate), expDate: str2_(d.expDate),
-      checkPackage: str2_(d.checkPackage), checkMarking: str2_(d.checkMarking), checkDocs: str2_(d.checkDocs), checkOrganoleptic: str2_(d.checkOrganoleptic),
+      checkPackage: str2_(d.checkPackage), checkMarking: str2_(d.checkMarking), checkDocs: str2_(d.checkDocs),
+      checkOrganoleptic: NO_ORGANOLEPTIC[str2_(d.category)] ? ORGANOLEPTIC_NA : str2_(d.checkOrganoleptic),
       comment: str2_(d.comment), docsAbsent: str2_(d.checkDocs).indexOf('❌') !== -1 && !docs.length,
       marking: arr_(cp.marking), docs: docs, cp: { package: arr_(cp.package), organoleptic: arr_(cp.organoleptic) },
       extraction: null, edits: [], legacyInvoiceCheck: d.invoiceCheck || null
@@ -495,7 +461,7 @@ function writeIncoming_(data, session) {
     }
 
     const who = session.journalName;
-    batches = assignRawBatches_(acc);
+    batches = assignBatches_(acc, who);
     const moved = batches.filter(function (b) { return b.from; });
     if (moved.length) {
       logEvent_('warn', 'batch.reassigned', { actor: session.name, device: data.deviceId, section: 'incoming',
@@ -541,7 +507,7 @@ function writeIncoming_(data, session) {
       const edits = [headerEdits, formatEdits_(p.edits)].filter(Boolean).join('; ');
       const base = config.row({
         time: acc.header.time, supplier: acc.header.supplier, docNum: acc.header.docNum, product: p.product, category: p.category,
-        batch: p.batch, quantity: p.quantity, prodDate: p.prodDate, expDate: p.expDate, checkTransport: acc.transport.check,
+        batch: textCell_(p.batch), quantity: p.quantity, prodDate: p.prodDate, expDate: p.expDate, checkTransport: acc.transport.check,
         checkPackage: p.checkPackage, checkMarking: p.checkMarking, checkDocs: p.checkDocs, checkOrganoleptic: p.checkOrganoleptic, comment: comment
       }, who, gallery);
       const row = base.slice();
@@ -552,7 +518,9 @@ function writeIncoming_(data, session) {
       put('Фото накладної', invoiceLink); put('Фото документа якості', docs.join('; ')); put('Фото маркування', marking.join('; '));
       put('Фото контрольних точок', cpText); put('ID накладної', inv ? inv.id : acc.invoiceId);
       put('Перевірка з накладною', z); put('Звірка документів ШІ', docsRes.text);
-      put('Партія виробника (ШІ)', docsRes.batch); put('Дата виробництва (ШІ)', docsRes.prod); put('Придатний до (ШІ)', docsRes.exp);
+      put('Партія виробника (ШІ)', textCell_(docsRes.batch)); put('Дата виробництва (ШІ)', docsRes.prod); put('Придатний до (ШІ)', docsRes.exp);
+      // 3.7.0: партія виробника для простежуваності — як підтвердив контролер, інакше як прочитав ШІ
+      put('Партія виробника', textCell_(p.mBatch || docsRes.batch));
       put('ID приймання', acc.id); put('Правки контролера', edits);
       put('Рішення', p.decision ? DECISIONS[p.decision] : '');
       put('Умова', p.decision === 'conditional' ? (p.condition || 'очікується документ якості') : '');
@@ -630,7 +598,7 @@ function sendWarehouseOnWrite_(acc, session, inv) {
     return { status: 'noRecipients', mark: '— адрес складу немає' };
   }
   const positions = acc.positions.map(function (p) {
-    return { n: p.n, product: p.product, quantity: p.quantity, batch: p.batch, category: p.category, categoryLabel: CATEGORY_LABELS[p.category] || '',
+    return { n: p.n, product: p.product, quantity: p.quantity, batch: p.batch, mBatch: p.mBatch, category: p.category, categoryLabel: CATEGORY_LABELS[p.category] || '',
              decision: p.decision, decisionText: DECISIONS[p.decision] || '', condition: p.decision === 'conditional' ? (p.condition || 'очікується документ якості') : '',
              conditionDue: p.decision === 'conditional' && p.conditionDue ? humanDate_(p.conditionDue) : '' };
   });
@@ -654,6 +622,7 @@ function cellStr_(v) {
     const hasTime = Utilities.formatDate(v, TIMEZONE, 'HH:mm:ss') !== '00:00:00';
     return Utilities.formatDate(v, TIMEZONE, hasTime ? 'dd.MM.yyyy HH:mm' : 'dd.MM.yyyy');
   }
+  if (typeof v === 'string' && v.charAt(0) === "'") return v.slice(1);     // «'0042» з рядка, що ще не побував у таблиці
   return v === null || v === undefined ? '' : String(v);
 }
 function humanDate_(v) {
@@ -678,7 +647,7 @@ function acceptanceViewFromRows_(rows, h, meta, test) {
         prodDate: humanDate_(r[h['Вироблено']]), expDate: humanDate_(r[h['Придатний до']]),
         package: g(r, 'Пакування'), marking: g(r, 'Маркування'), docs: g(r, 'Документи'), organoleptic: g(r, 'Органолептика'),
         comment: g(r, 'Коментар'), invoiceCheck: g(r, 'Перевірка з накладною'), verify: g(r, 'Звірка документів ШІ'),
-        mBatch: g(r, 'Партія виробника (ШІ)'), mProd: g(r, 'Дата виробництва (ШІ)'), mExp: g(r, 'Придатний до (ШІ)'),
+        mBatch: g(r, 'Партія виробника') || g(r, 'Партія виробника (ШІ)'), mProd: g(r, 'Дата виробництва (ШІ)'), mExp: g(r, 'Придатний до (ШІ)'),
         edits: g(r, 'Правки контролера'), docsLinks: splitLinks_(g(r, 'Фото документа якості')),
         markingLinks: splitLinks_(g(r, 'Фото маркування')), cp: cpLinksByKind_(g(r, 'Фото контрольних точок')),
         decision: g(r, 'Рішення'), condition: g(r, 'Умова'), conditionDue: g(r, 'Термін умови'), shelf: g(r, 'Залишок терміну'),
@@ -976,7 +945,8 @@ function handleFulfillCondition_(data, session) {
       set('Фото документа якості', docs.join('; '));
       set('Звірка документів ШІ', verify);
       if (ai) {
-        set('Партія виробника (ШІ)', ai.batch || g('Партія виробника (ШІ)'));
+        set('Партія виробника (ШІ)', textCell_(ai.batch || g('Партія виробника (ШІ)')));
+        if (ai.batch && !g('Партія виробника')) set('Партія виробника', textCell_(ai.batch));     // 3.7.0: для простежуваності
         set('Дата виробництва (ШІ)', ai.prodDate || g('Дата виробництва (ШІ)'));
         set('Придатний до (ШІ)', ai.expDate || g('Придатний до (ШІ)'));
       }
@@ -1323,10 +1293,10 @@ function handleSaveDraft_(data, session) {
     const cur = findDraft_(sheet, id);
     if (cur && cur.sum.rev !== baseRev) return conflict(cur.sum);
     if (!cur && baseRev > 0) return gone;
-    // 3.6.0: номери партій сировини бронюються тут, під блокуванням, — склад отримує остаточні
+    // 3.6.0: номери партій бронюються тут, під блокуванням, — склад отримує остаточні (3.7.0: і тарі, й етикетці)
     let batches = {};
     if (!st.test) {
-      try { batches = reserveRawBatches_(id, st, session.journalName); }
+      try { batches = reserveBatches_(id, st, session.journalName); }
       catch (e) { logEvent_('error', 'reserve.failed', { actor: session.name, section: 'incoming', details: id + ': ' + e }); }
     }
     const json = JSON.stringify(st);
@@ -1500,10 +1470,14 @@ function receivingPositionsFromState_(st) {
   (st.positions || []).forEach(function (p) {
     if (!p || p.excluded || !str2_(p.product)) return;
     const flags = [];
-    RECEIVING_CHECKS.forEach(function (c) { if (p.checks && String(p.checks[{ 'Пакування': 'package', 'Маркування': 'marking', 'Документи': 'docs', 'Органолептика': 'organoleptic' }[c[0]]] || '').indexOf('❌') === 0) flags.push(c[1] + ' ❌'); });
+    RECEIVING_CHECKS.forEach(function (c) {
+      const k = { 'Пакування': 'package', 'Маркування': 'marking', 'Документи': 'docs', 'Органолептика': 'organoleptic' }[c[0]];
+      if (k === 'organoleptic' && NO_ORGANOLEPTIC[p.category]) return;
+      if (p.checks && String(p.checks[k] || '').indexOf('❌') === 0) flags.push(c[1] + ' ❌');
+    });
     if (p.check && p.check.state === 'done' && p.check.status && p.check.status !== 'ok') flags.push('ШІ: ' + trimText_(p.check.text, 80));
     out.push({ n: out.length + 1, key: str2_(p.key), product: str2_(p.product), category: str2_(p.category), categoryLabel: CATEGORY_LABELS[p.category] || '',
-               batch: str2_(p.batch), batchReserved: !!p.batchReserved, quantity: str2_(p.quantity),
+               batch: str2_(p.batch), batchReserved: !!p.batchReserved, mBatch: str2_(p.mBatch), quantity: str2_(p.quantity),
                decision: DECISIONS[p.decision] ? p.decision : '', decisionText: DECISIONS[p.decision] || '',
                condition: p.decision === 'conditional' ? (str2_(p.condition) || 'очікується документ якості') : '', conditionDue: p.decision === 'conditional' ? humanDate_(str2_(p.conditionDue)) : '',
                conditionClosed: '', flags: flags });
@@ -1530,6 +1504,7 @@ function warehouseMail_(v) {
   text += 'Постачальник: ' + (v.supplier || '—') + '\nДокумент: № ' + (v.docNum || '—') + (v.docDate ? ' від ' + v.docDate : '') + '\n\n';
   v.positions.forEach(function (p) {
     text += p.n + '. ' + p.product + ' — ' + (p.quantity || '—') + ' — партія ' + (p.batch || '—') + (p.categoryLabel ? ' (' + p.categoryLabel.toLowerCase() + ')' : '') + '\n';
+    if (p.mBatch) text += '   Партія виробника: ' + p.mBatch + '\n';
   });
   text += '\nСтан приймання (триває / прийнято / умовно / повернення) — на сторінці, вона оновлюється сама:\n' + v.link + '\n\n';
   text += 'Приймання QC ще триває: рішення по кожній позиції з\'явиться на сторінці, щойно контролер його завершить. Вхід на сторінку — за вашим PIN.\n';
@@ -1538,10 +1513,11 @@ function warehouseMail_(v) {
   html += '<p style="margin:0 0 6px;font-size:16px"><b>📦 Приймання сировини — для складу</b></p>';
   html += '<p style="margin:0 0 12px;color:#444">Приймає: <b>' + esc(v.controller || '—') + '</b> · ' + esc(v.time || '—') + '<br>Постачальник: <b>' + esc(v.supplier || '—') + '</b> · документ № ' + esc(v.docNum || '—') + (v.docDate ? ' від ' + esc(v.docDate) : '') + '</p>';
   html += '<table cellpadding="6" cellspacing="0" style="border-collapse:collapse;border:1px solid #cbd5e1;min-width:420px"><tr style="background:#e0f2f1">' +
-          '<th style="border:1px solid #cbd5e1;text-align:left">№</th><th style="border:1px solid #cbd5e1;text-align:left">Товар</th><th style="border:1px solid #cbd5e1;text-align:left">Кількість</th><th style="border:1px solid #cbd5e1;text-align:left">Партія внутр.</th></tr>';
+          '<th style="border:1px solid #cbd5e1;text-align:left">№</th><th style="border:1px solid #cbd5e1;text-align:left">Товар</th><th style="border:1px solid #cbd5e1;text-align:left">Кількість</th><th style="border:1px solid #cbd5e1;text-align:left">Партія внутр.</th><th style="border:1px solid #cbd5e1;text-align:left">Партія виробника</th></tr>';
   v.positions.forEach(function (p) {
     html += '<tr><td style="border:1px solid #cbd5e1">' + p.n + '</td><td style="border:1px solid #cbd5e1">' + esc(p.product) + (p.categoryLabel ? ' <span style="color:#64748b">· ' + esc(p.categoryLabel.toLowerCase()) + '</span>' : '') + '</td>' +
-            '<td style="border:1px solid #cbd5e1">' + esc(p.quantity || '—') + '</td><td style="border:1px solid #cbd5e1;font-size:16px"><b>' + esc(p.batch || '—') + '</b></td></tr>';
+            '<td style="border:1px solid #cbd5e1">' + esc(p.quantity || '—') + '</td><td style="border:1px solid #cbd5e1;font-size:16px"><b>' + esc(p.batch || '—') + '</b></td>' +
+            '<td style="border:1px solid #cbd5e1;color:#475569">' + esc(p.mBatch || '—') + '</td></tr>';
   });
   html += '</table>';
   html += '<p style="margin:16px 0 6px"><a href="' + esc(v.link) + '" style="display:inline-block;background:#0A62C4;color:#fff;text-decoration:none;padding:10px 16px;border-radius:8px;font-weight:bold">Відкрити стан приймання</a></p>';
@@ -1562,6 +1538,7 @@ function warehouseFinalMail_(v, subject) {
   text += 'Постачальник: ' + (v.supplier || '—') + '\nДокумент: № ' + (v.docNum || '—') + (v.docDate ? ' від ' + v.docDate : '') + '\n\n';
   v.positions.forEach(function (p) {
     text += p.n + '. ' + p.product + ' — ' + (p.quantity || '—') + ' — партія ' + (p.batch || '—') + (p.categoryLabel ? ' (' + p.categoryLabel.toLowerCase() + ')' : '') + '\n';
+    if (p.mBatch) text += '   Партія виробника: ' + p.mBatch + '\n';
     text += '   Рішення QC: ' + decLine(p) + '\n';
   });
   text += '\nСтан приймання — на сторінці (умови й повернення оновлюються там):\n' + v.link + '\n\n';
@@ -1572,10 +1549,11 @@ function warehouseFinalMail_(v, subject) {
   html += '<p style="margin:0 0 6px;font-size:16px"><b>📦 Приймання сировини завершено — для складу</b></p>';
   html += '<p style="margin:0 0 12px;color:#444">Приймав: <b>' + esc(v.controller || '—') + '</b> · ' + esc(v.time || '—') + '<br>Постачальник: <b>' + esc(v.supplier || '—') + '</b> · документ № ' + esc(v.docNum || '—') + (v.docDate ? ' від ' + esc(v.docDate) : '') + '</p>';
   html += '<table cellpadding="6" cellspacing="0" style="border-collapse:collapse;border:1px solid #cbd5e1;min-width:520px"><tr style="background:#e0f2f1">' +
-          '<th style="' + td + ';text-align:left">№</th><th style="' + td + ';text-align:left">Товар</th><th style="' + td + ';text-align:left">Кількість</th><th style="' + td + ';text-align:left">Партія внутр.</th><th style="' + td + ';text-align:left">Рішення QC</th></tr>';
+          '<th style="' + td + ';text-align:left">№</th><th style="' + td + ';text-align:left">Товар</th><th style="' + td + ';text-align:left">Кількість</th><th style="' + td + ';text-align:left">Партія внутр.</th><th style="' + td + ';text-align:left">Партія виробника</th><th style="' + td + ';text-align:left">Рішення QC</th></tr>';
   v.positions.forEach(function (p) {
     html += '<tr><td style="' + td + '">' + p.n + '</td><td style="' + td + '">' + esc(p.product) + (p.categoryLabel ? ' <span style="color:#64748b">· ' + esc(p.categoryLabel.toLowerCase()) + '</span>' : '') + '</td>' +
             '<td style="' + td + '">' + esc(p.quantity || '—') + '</td><td style="' + td + ';font-size:16px"><b>' + esc(p.batch || '—') + '</b></td>' +
+            '<td style="' + td + ';color:#475569">' + esc(p.mBatch || '—') + '</td>' +
             '<td style="' + td + ';color:' + color(p) + '"><b>' + esc(p.decisionText || '—') + '</b>' +
             (p.decision === 'conditional' ? '<br><span style="font-size:12px;color:#444">' + esc(p.condition || 'очікується документ якості') + (p.conditionDue ? ' · до ' + esc(p.conditionDue) : '') + '</span>' : '') + '</td></tr>';
   });
@@ -1596,7 +1574,7 @@ function handleNotifyWarehouse_(data, session) {
   if (st.test) throw fail_('BAD_REQUEST', 'Тестове приймання складу не надсилаємо');
   const positions = receivingPositionsFromState_(st);
   if (!positions.length) throw fail_('BAD_REQUEST', 'Немає жодної позиції з товаром — підберіть товари, тоді надішліть складу');
-  const unreserved = positions.filter(function (p) { return p.category === 'raw' && !p.batchReserved; });
+  const unreserved = positions.filter(function (p) { return batchCategory_(p.category) && !p.batchReserved; });
   if (unreserved.length) throw fail_('NOT_READY', 'Номери партій ще не зарезервовано (' + unreserved.map(function (p) { return p.product; }).join(', ') + ') — зачекайте кілька секунд і повторіть');
   const list = warehouseRecipients_();
   if (!list.length) throw fail_('NO_RECIPIENTS', 'Немає адрес складу: впишіть їх у аркуш «' + WAREHOUSE_EMAIL_SHEET + '» таблиці QC Data');
@@ -1671,7 +1649,7 @@ function receivingJournal_(days) {
     if (g(r, 'Перевірка з накладною').indexOf('⚠️') === 0) flags.push('накладна ⚠️');
     const dec = g(r, 'Рішення');
     map[id].positions.push({ n: map[id].positions.length + 1, recordId: rid, product: g(r, 'Товар'), category: g(r, 'Категорія'), categoryLabel: CATEGORY_LABELS[g(r, 'Категорія')] || '',
-      batch: g(r, 'Партія'), quantity: g(r, 'Кількість'), decision: decisionKey_(dec), decisionText: dec,
+      batch: g(r, 'Партія'), mBatch: g(r, 'Партія виробника') || g(r, 'Партія виробника (ШІ)'), quantity: g(r, 'Кількість'), decision: decisionKey_(dec), decisionText: dec,
       condition: g(r, 'Умова'), conditionDue: g(r, 'Термін умови'), conditionClosed: g(r, 'Умову закрито'), flags: flags });
   });
   return order.map(function (id) { const a = map[id]; a.status = receivingStatus_(a.positions, false); a.decided = a.positions.filter(function (p) { return p.decision; }).length; return a; });

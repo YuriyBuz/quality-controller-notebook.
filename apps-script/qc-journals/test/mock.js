@@ -56,6 +56,8 @@ class Range {
       const line = [];
       for (let j = 0; j < this.nc; j++) {
         const v = row[this.c - 1 + j];
+        // як Таблиці: «'0042» — текст 0042, апострофа в значенні немає
+        if (typeof v === 'string' && v.charAt(0) === "'") { line.push(v.slice(1)); continue; }
         line.push(v === undefined ? '' : (this.sheet.parseDates ? sheetParse(v, this.sheet.tz) : v));
       }
       out.push(line);

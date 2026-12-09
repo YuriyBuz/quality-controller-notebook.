@@ -128,6 +128,7 @@ table.pos th{text-align:left;font-size:calc(9.5px * var(--ui-scale));letter-spac
 table.pos td{padding:8px;border-bottom:1px solid var(--line);vertical-align:top}
 table.pos tr:last-child td{border-bottom:none}
 td.batch{font-family:'JetBrains Mono',monospace;font-weight:700;font-size:calc(15px * var(--ui-scale));white-space:nowrap}
+td.mb{font-family:'JetBrains Mono',monospace;font-size:calc(11.5px * var(--ui-scale));color:var(--mute);overflow-wrap:anywhere;max-width:16ch}
 td.batch i{font-style:normal;font-size:calc(9px * var(--ui-scale));color:var(--dim);display:block;font-family:'Exo 2',sans-serif;font-weight:500}
 .dec{font-weight:700;white-space:nowrap}
 .dec.accepted{color:var(--jade)} .dec.conditional{color:var(--gold)} .dec.returned{color:var(--flare)} .dec.none{color:var(--dim);font-weight:500}
@@ -144,6 +145,8 @@ td.batch i{font-style:normal;font-size:calc(9px * var(--ui-scale));color:var(--d
   td.batch{font-size:calc(17px * var(--ui-scale))}
   td.batch::before{content:'Партія ';font-family:'Exo 2',sans-serif;font-weight:500;font-size:calc(10px * var(--ui-scale));color:var(--dim)}
   td.qty::before{content:'Кількість: ';color:var(--dim);font-size:calc(10px * var(--ui-scale))}
+  td.mb{max-width:none}
+  td.mb::before{content:'Партія виробника: ';font-family:'Exo 2',sans-serif;color:var(--dim);font-size:calc(10px * var(--ui-scale))}
 }
 #toast-container{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);z-index:100;display:flex;flex-direction:column;gap:8px;align-items:center;pointer-events:none}
 #toast-container div{background:var(--hull);color:var(--ink);border:1px solid var(--line2);border-radius:12px;padding:10px 14px;box-shadow:var(--shadow);font-size:calc(12px * var(--ui-scale));max-width:92vw}
@@ -261,7 +264,7 @@ td.batch i{font-style:normal;font-size:calc(9px * var(--ui-scale));color:var(--d
         }
         function matches(a, q) {
             if (!q) return true;
-            const hay = [a.supplier, a.docNum, a.controller].concat(a.positions.map(p => p.product + ' ' + p.batch)).join(' ').toLowerCase();
+            const hay = [a.supplier, a.docNum, a.controller].concat(a.positions.map(p => p.product + ' ' + p.batch + ' ' + (p.mBatch || ''))).join(' ').toLowerCase();
             return q.split(/\s+/).filter(Boolean).every(w => hay.indexOf(w) !== -1);
         }
         function accHtml(a) {
@@ -274,9 +277,10 @@ td.batch i{font-style:normal;font-size:calc(9px * var(--ui-scale));color:var(--d
                 else if (p.conditionClosed) dec += '<span class="cond">умову закрито: ' + esc(p.conditionClosed) + '</span>';
                 const flags = (p.flags || []).map(f => '<span class="flag">' + esc(f) + '</span>').join('');
                 const batch = p.batch ? esc(p.batch) : '—';
-                const bnote = p.category === 'raw' ? (p.batchReserved || a.status !== 'progress' ? '' : '<i>ще не зарезервовано</i>') : (p.category === 'packaging' ? '<i>дата приймання</i>' : (p.category === 'label' ? '<i>партія виробника</i>' : ''));
+                // 3.7.0: внутрішній номер — у сировини, тари й етикетки однаково; партія виробника — окремою колонкою
+                const bnote = a.status === 'progress' && !p.batchReserved && p.category ? '<i>ще не зарезервовано</i>' : '';
                 return '<tr><td>' + p.n + '</td><td><b>' + esc(p.product) + '</b>' + (p.categoryLabel ? ' <span class="cat">· ' + esc(p.categoryLabel.toLowerCase()) + '</span>' : '') + (flags ? '<br>' + flags : '') + '</td>' +
-                       '<td class="qty">' + esc(p.quantity || '—') + '</td><td class="batch">' + batch + bnote + '</td><td>' + dec + '</td></tr>';
+                       '<td class="qty">' + esc(p.quantity || '—') + '</td><td class="batch">' + batch + bnote + '</td><td class="mb">' + esc(p.mBatch || '—') + '</td><td>' + dec + '</td></tr>';
             }).join('');
             return '<section class="panel acc ' + a.status + '" id="acc-' + esc(a.id) + '"><div class="pad">' +
                 '<div class="acc-h"><div class="acc-t"><b>' + esc(a.supplier || 'Постачальник не вказаний') + '</b><span>№ ' + esc(a.docNum || '—') + (a.docDate ? ' від ' + esc(a.docDate) : '') + ' · приймання ' + esc(a.time || '—') + '</span></div>' +
@@ -284,7 +288,7 @@ td.batch i{font-style:normal;font-size:calc(9px * var(--ui-scale));color:var(--d
                 '<div class="meta"><span>приймає <b>' + esc(a.controller || '—') + '</b>' + (a.updatedBy && a.updatedBy !== a.controller ? ' · змінює <b>' + esc(a.updatedBy) + '</b>' : '') + '</span><span>' + esc(when) + '</span>' +
                 (a.transport ? '<span>транспорт <b>' + esc(a.transport) + '</b></span>' : '') +
                 (a.warehouseAt ? '<span>📦 складу надіслано <b>' + esc(String(a.warehouseAt).slice(0, 16)) + '</b></span>' : '') + '</div>' +
-                '<table class="pos"><thead><tr><th>№</th><th>Товар</th><th>Кількість</th><th>Партія внутр.</th><th>Рішення QC</th></tr></thead><tbody>' + rows + '</tbody></table>' +
+                '<table class="pos"><thead><tr><th>№</th><th>Товар</th><th>Кількість</th><th>Партія внутр.</th><th>Партія виробника</th><th>Рішення QC</th></tr></thead><tbody>' + rows + '</tbody></table>' +
                 '</div></section>';
         }
         function render() {

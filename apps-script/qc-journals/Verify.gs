@@ -17,7 +17,7 @@
 //
 //  Установка: один раз запустити installTriggers() з редактора Apps Script.
 // =========================================================================
-const FILE_VERSION_VERIFY = '3.6.3';   // версія цього файлу; /exec і selfTest() звіряють усі файли з CODE_VERSION
+const FILE_VERSION_VERIFY = '3.7.0';   // версія цього файлу; /exec і selfTest() звіряють усі файли з CODE_VERSION
 
 const VERIFY_EVERY_MIN = 5;
 const VERIFY_MAX_ROWS = 10;           // записів з ШІ за прохід; час стереже VERIFY_BUDGET_MS (приймання буває на 9+ позицій)
@@ -33,7 +33,7 @@ const COL = {   // назви колонок аркуша «Вхідний ко�
   quantity: 'Кількість', prodDate: 'Вироблено', expDate: 'Придатний до', checkDocs: 'Документи', recordId: 'recordId',
   invoicePhoto: 'Фото накладної', docsPhoto: 'Фото документа якості', markingPhoto: 'Фото маркування',
   invoiceId: 'ID накладної', invoiceCheck: 'Перевірка з накладною', verify: 'Звірка документів ШІ',
-  aiBatch: 'Партія виробника (ШІ)', aiProd: 'Дата виробництва (ШІ)', aiExp: 'Придатний до (ШІ)',
+  aiBatch: 'Партія виробника (ШІ)', aiProd: 'Дата виробництва (ШІ)', aiExp: 'Придатний до (ШІ)', mBatch: 'Партія виробника',
   acceptId: 'ID приймання', mail: 'Лист', category: 'Категорія', shelf: 'Залишок терміну'
 };
 
@@ -228,11 +228,10 @@ function processIncomingRow_(t, i, needs) {
     }
     const text = docsCheckText_(r, docsAbsent);
     setCellT_(t, i, c.verify, text);
-    setCellT_(t, i, c.aiBatch, r.batch || '');
-    // Етикетка: наша партія — це партія виробника з маркування. Якщо на пристрої ШІ не встиг, «Партія» порожня — вписуємо
-    if (r.batch && c.batch >= 0 && c.category >= 0 && String(row[c.category] || '').trim() === 'label' && !String(row[c.batch] || '').trim()) {
-      setCellT_(t, i, c.batch, r.batch);
-    }
+    setCellT_(t, i, c.aiBatch, textCell_(r.batch || ''));
+    // 3.7.0: «Партія» — завжди наш номер. Партію виробника, якої контролер не вписав (ШІ на пристрої
+    // не встиг), черга кладе в «Партія виробника» — для простежуваності
+    if (r.batch && c.mBatch >= 0 && !String(row[c.mBatch] || '').trim()) setCellT_(t, i, c.mBatch, textCell_(r.batch));
     setCellT_(t, i, c.aiProd, r.prodDate || '');
     setCellT_(t, i, c.aiExp, r.expDate || '');
     // залишок терміну: з полів позиції, а якщо їх не заповнили — з дат, які прочитав ШІ

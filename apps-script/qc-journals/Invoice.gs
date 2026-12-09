@@ -7,7 +7,7 @@
 //  постачальник, № документа, товар (рядок підбирає ШІ) і кількість.
 //  Якщо на пристрої не вийшло (офлайн, збій), те саме зробить черга Verify.gs.
 // =========================================================================
-const FILE_VERSION_INVOICE = '3.6.3';   // версія цього файлу; /exec і selfTest() звіряють усі файли з CODE_VERSION
+const FILE_VERSION_INVOICE = '3.7.0';   // версія цього файлу; /exec і selfTest() звіряють усі файли з CODE_VERSION
 
 const INVOICE_SHEET = 'Накладні ШІ';
 const INVOICE_HEADERS = ['ID накладної', 'Дата розпізнавання', 'Контролер', 'Тип документа', '№ документа', 'Дата документа',
@@ -44,7 +44,8 @@ function handleRecognizeInvoice_(data, session) {
   const inv = recognizeInvoiceBlob_(blobs[0], { id: id, link: link, who: session.journalName, device: data.deviceId });
   // Пропозиції для автозаповнення: наступний внутрішній номер партії сировини і сьогоднішня
   // дата (для тари партією зазвичай пишуть дату приймання)
-  const suggest = { rawBatchNext: suggestRawBatch_(), today: Utilities.formatDate(new Date(), TIMEZONE, 'dd.MM.yyyy') };
+  // rawBatchNext — для сторінок до 3.7.0: null, щоб вони не показували номер, якого сервер не дасть
+  const suggest = { rawBatchNext: null, today: Utilities.formatDate(new Date(), TIMEZONE, 'dd.MM.yyyy') };
   return { result: 'success', version: CODE_VERSION, invoiceId: id, invoice: invoicePublic_(inv), photoLink: link, model: inv.model, suggest: suggest };
 }
 
