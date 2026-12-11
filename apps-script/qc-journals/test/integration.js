@@ -463,7 +463,7 @@ group('K. Чек-лист: фото журналу ВК-1 і зони санст
                           zones: [{ code: '101.3', name: 'Розлив, лінії С', score: 3, comment: '', photo: { data: PNG } },
                                   { code: '201.4', name: 'Підготовка сировини', score: 2, comment: 'сміття під столом', photo: { data: PNG } }] });
   row = sheet.rows[sheet.getLastRow() - 1];
-  eq('K3 «Кінець»: коди зон і оцінки у своїх колонках', [row[idx('Санстан: зони')], row[idx('Санстан: оцінки')]], ['101.3; 201.4', '3; 2']);
+  eq('K3 «Кінець»: назви зон (3.7.2 — без кодів) і оцінки у своїх колонках', [row[idx('Санстан: зони')], row[idx('Санстан: оцінки')]], ['Розлив, лінії С; Підготовка сировини', '3; 2']);
   ok('K3 два посилання на фото зон через «; »', r2.result === 'success' && row[idx('Санстан: фото')].split('; ').length === 2 && /drive\.google\.com/.test(row[idx('Санстан: фото')]));
   mail = env.__state.sent[env.__state.sent.length - 1];
   ok('K3 у листі «Кінець» два вкладення — знімки обох зон', mail && mail.attachments && mail.attachments.length === 2 && mail.attachments.map(bname).every(n => /^Checklist_Zone_/.test(n)));
@@ -488,9 +488,14 @@ group('K. Чек-лист: фото журналу ВК-1 і зони санст
   row = sheet.rows[sheet.getLastRow() - 1];
   mail = env.__state.sent[env.__state.sent.length - 1];
   const zp = row[idx('Санстан: фото')];
-  ok('K6 до 3 фото на зону: «101.3: url, url, url; 201.4: url»; четверте відкинуто, перше не продубльовано', /^101\.3: https:\S+, https:\S+, https:\S+; 201\.4: https:\S+$/.test(zp)
+  ok('K6 до 3 фото на зону: «Розлив: url, url, url; Підготовка: url»; четверте відкинуто, перше не продубльовано', /^Розлив: https:\S+, https:\S+, https:\S+; Підготовка: https:\S+$/.test(zp)
      && env.__state.files.length === files0 + 4 && mail.attachments.length === 4, zp);
-  ok('K6 стара сторінка (лише photo) — як раніше, з кодом зони', /^101\.3: https:\S+; 201\.4: https:\S+$/.test(sheet.rows.find(r => r.indexOf('rid-j2') !== -1)[idx('Санстан: фото')]));
+  ok('K6 стара сторінка (лише photo) — фото з назвою зони', /^Розлив, лінії С: https:\S+; Підготовка сировини: https:\S+$/.test(sheet.rows.find(r => r.indexOf('rid-j2') !== -1)[idx('Санстан: фото')]), sheet.rows.find(r => r.indexOf('rid-j2') !== -1)[idx('Санстан: фото')]);
+  const zn = env.__post({ type: 'checklist', token, deviceId: 'tab-1', recordId: 'rid-zn', stage: 'Кінець зміни', done: 3, total: 3, report: 'звіт', kettleTemps: '', kettleBatches: '', scalePhotos: [], files: [],
+    zones: [{ code: 'Слюсарня', name: 'Слюсарня', score: 3, comment: '', photos: [P], photo: P }, { code: 'Палетайзер', name: 'Палетайзер', score: 2, comment: 'пил', photos: [P, P], photo: P }] });
+  const znRow = sheet.rows.find(r => r.indexOf('rid-zn') !== -1);
+  ok('K7 нова сторінка (3.7.2, зони без кодів): у журналі назви зон, фото з назвою зони', zn.result === 'success' && znRow[idx('Санстан: зони')] === 'Слюсарня; Палетайзер'
+     && /^Слюсарня: https:\S+; Палетайзер: https:\S+, https:\S+$/.test(znRow[idx('Санстан: фото')]), znRow[idx('Санстан: зони')] + ' | ' + znRow[idx('Санстан: фото')]);
 }
 
 // =====================================================================

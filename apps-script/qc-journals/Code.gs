@@ -9,7 +9,7 @@
 //  і import_data.html читають їх за номером. Нові колонки (recordId,
 //  emp_id) дописуються В КІНЕЦЬ і створюються самі при першому запису.
 // =========================================================================
-const FILE_VERSION_CODE = '3.7.1';   // версія цього файлу; /exec і selfTest() звіряють усі файли з CODE_VERSION
+const FILE_VERSION_CODE = '3.7.2';   // версія цього файлу; /exec і selfTest() звіряють усі файли з CODE_VERSION
 const ZONE_MAX_PHOTOS = 3;        // чек-лист: фото на одну зону санстану
 
 // -------------------------------------------------------------------------
@@ -227,9 +227,9 @@ function journals_() {
       },
       // Нові дані — лише в нових колонках праворуч від recordId/emp_id, у такому порядку:
       //   «Фото журналу ВК-1»  — посилання на знімок журналу («Початок»)
-      //   «Санстан: зони»      — коди двох зон дня, «101.3; 201.4» («Кінець»)
+      //   «Санстан: зони»      — назви двох зон дня, «Слюсарня; Палетайзер» («Кінець»; до 3.7.2 — коди)
       //   «Санстан: оцінки»    — «3; 2» у тому ж порядку
-      //   «Санстан: фото»      — знімки зон, до 3 на зону (3.4.2): «101.3: url1, url2; 201.4: url3»
+      //   «Санстан: фото»      — знімки зон, до 3 на зону (3.4.2): «Слюсарня: url1, url2; Палетайзер: url3»
       //   «Температура котлів» — «ВК-11: 22; ВК-3: 26!; ВК-4: -» («!» — вище норми, «-» — порожній)
       //   «Фото вагів»         — посилання на знімки вагів №1–5 з гирькою через «; » («Початок»)
       // Знімки лягають у ту саму теку Drive, що й блок «Фото»; колонка «Фото» — за ним.
@@ -239,18 +239,19 @@ function journals_() {
         const zones = Array.isArray(d.zones) ? d.zones : [];
         const scales = Array.isArray(d.scalePhotos) ? d.scalePhotos : [];
         const journal = d.journalPhoto && d.journalPhoto.data ? ctx.savePhotos([d.journalPhoto], 'VK1') : '';
-        const zonePhotos = zones.map(function (z) {
+        const zoneName = function (z) { return String((z && (z.name || z.code)) || '').trim(); };   // 3.7.2: коди зон прибрано
+        const zonePhotos = zones.map(function (z, i) {
           if (!z) return '';
           // з 3.4.2 сторінка шле photos[] (до 3); стара — одне photo
           const list = (Array.isArray(z.photos) && z.photos.length ? z.photos : [z.photo])
             .filter(function (p) { return p && p.data; }).slice(0, ZONE_MAX_PHOTOS);
           if (!list.length) return '';
           const code = String(z.code || '').replace(/[^0-9.]/g, '');
-          return (code ? code + ': ' : '') + ctx.savePhotos(list, 'Zone_' + code).replace(/; /g, ', ');
+          return (zoneName(z) ? zoneName(z) + ': ' : '') + ctx.savePhotos(list, 'Zone_' + (code || (i + 1))).replace(/; /g, ', ');
         }).filter(function (link) { return link; });
         return [
           journal,
-          zones.map(function (z) { return z.code; }).join('; '),
+          zones.map(zoneName).join('; '),
           zones.map(function (z) { return z.score; }).join('; '),
           zonePhotos.join('; '),
           d.kettleTemps || '',

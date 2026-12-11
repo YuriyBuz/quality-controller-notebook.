@@ -410,29 +410,63 @@
             + '<path d="M2 9h20"/><path d="M4 9h16v5.5A5.5 5.5 0 0 1 14.5 20h-5A5.5 5.5 0 0 1 4 14.5V9z"/>'
             + '<path d="M4 12H1.5M22.5 12H20"/></svg>';
 
-        // Зони санітарного стану цеху (коди з плану корпусу). Застосунок сам обирає
-        // дві різні на день — див. zonesForDate(). Список правити лише тут.
-        const ZONES = [
-            { code: '101.1',  name: 'Розлив, лінія А' },
-            { code: '101.2',  name: 'Розлив, лінія В' },
-            { code: '101.3',  name: 'Розлив, лінії С' },
-            { code: '101.9',  name: 'Варочне відділення' },
-            { code: '101.10', name: 'Етикетувальні машини' },
-            { code: '101.10', name: 'Слюсарня' },            // у плані той самий код, що й у етикетувальних машин — уточнити
-            { code: '201.1',  name: 'ВК-11' },
-            { code: '201.2',  name: 'ВК-12' },
-            { code: '201.3',  name: 'Наважка' },
-            { code: '201.4',  name: 'Підготовка сировини' },
-            { code: '201.5',  name: 'Зберігання етикетки' },
-            { code: '201.6',  name: 'Прибиральний інвентар дільниці варки' },
-            { code: '201.8',  name: 'Варочне відділення ВК-1' }
+        // Зони санітарного стану цеху. Застосунок сам обирає дві різні на день — див. zonesForDate().
+        // Кодів немає: ключ зони — її назва (у журнал іде назва). Список правити лише тут.
+        const ZONE_NAMES = [
+            'Розлив, лінія А',
+            'Розлив, лінія В',
+            'Розлив, лінія С',
+            'Варочне відділення ВК-1 (з усіх сторін)',
+            'Варочне відділення ВК-12 (з усіх сторін)',
+            'Варочне відділення ВК-3, 4, 5 (з усіх сторін)',
+            'Варочне відділення ВК-11 (з усіх сторін)',
+            'Варочне відділення: витяжки',
+            'Варочне відділення: робочий стіл',
+            'Пульт керування ВК-1, 11',
+            'Пульт керування ВК-12, система охолодження',
+            'Пульт керування ВК-3, 4',
+            'Пульт керування ВК-5, 4',
+            'Стелаж зберігання плівки та кришки',
+            'Стелаж зберігання зразків',
+            'Сміттєві баки в цеху і на рампі',
+            'Морозильний контейнер зсередини',
+            'Усі пульти керування варочного обладнання',
+            'Збірники рідких соусів (щит переключення подачі соусу)',
+            'Збірники рідких соусів (зверху і знизу)',
+            'Слюсарня',
+            'Етикетувальна машина А',
+            'Етикетувальна машина В',
+            'Етикетувальна машина С',
+            'Етикетувальна машина D',
+            'Наважка (стелажі для зберігання, стіл, ваги)',
+            'Підготовка сировини (обладнання, підлога, інструмент)',
+            'Зберігання етикетки',
+            'Прибиральний інвентар дільниці варки',
+            'Дільниця фіксування дой-пак',
+            'Шафа зберігання миючих засобів',
+            'Палетайзер',
+            'Каналізаційний бачок',
+            'Дільниця водопідготовки',
+            'Twist-off машина',
+            'Зона друкування стікерів',
+            'Кондиціонери (варка, фасовка)'
         ];
+        const ZONES = ZONE_NAMES.map(function (n) { return { code: n, name: n }; });
         const ZONES_PER_DAY = 2;
         // Об'єкти санстану для фото показуються лише з 19:03 (за годинником пристрою): заздалегідь їх не видно
         const ZONES_OPEN_MIN = 19 * 60 + 3;
         function zonesOpen() { const d = new Date(); return d.getHours() * 60 + d.getMinutes() >= ZONES_OPEN_MIN; }
         // Ваги в цеху: у кожних свій номер. Кожні закриваються лише фото з контрольною гирькою.
         const SCALES = [1, 2, 3, 4, 5];
+        // Що за ваги і якою гирькою перевіряти: дільниця, заводський номер, вага контрольної гирьки
+        const SCALE_INFO = {
+            1: { area: 'Дільниця дой-пак',            serial: '0948',  weight: '5 г' },
+            2: { area: 'Дільниця підготовки сировини', serial: '392',   weight: '50 г' },
+            3: { area: 'Дільниця наважки',             serial: '2345',  weight: '5 г' },
+            4: { area: 'Дільниця наважки',             serial: '15943', weight: '1 г · 0,5 г · 0,1 г · 0,01 г' },
+            5: { area: 'Дільниця наважки',             serial: '75042', weight: '20 г' }
+        };
+        function scaleLabel(no) { const i = SCALE_INFO[no] || {}; return 'Ваги №' + no + (i.area ? ' (' + i.area + ', зав. № ' + i.serial + ')' : '') + (i.weight ? ', гирька ' + i.weight : ''); }
         const SCORE_MARK = { 3: '✅', 2: '⚠️', 1: '❌' };
 
         // Типи пунктів: normal — галочка; problem/info — галочка або форма з полями;
@@ -754,9 +788,11 @@
             // Вузький екран: назва, статус, кнопка на всю ширину, превʼю під нею
             return '<div class="scale rounded-xl p-2.5" data-scale="' + no + '">'
                 + '<div class="font-extrabold text-sm leading-tight">⚖️ Ваги №' + no + '</div>'
+                + (SCALE_INFO[no] ? '<div class="scale-info text-[11px] leading-snug mt-1">' + SCALE_INFO[no].area + '<br><span class="text-muted">зав. № ' + SCALE_INFO[no].serial + '</span>'
+                   + '<br><b>гирька ' + SCALE_INFO[no].weight + '</b></div>' : '')
                 + '<div class="scale-status text-[11px] font-bold text-muted leading-tight mt-0.5"></div>'
                 + '<label class="cam-btn cursor-pointer font-bold py-1.5 px-2 rounded-lg text-xs flex items-center justify-center gap-1 mt-2 w-full">📷 Фото з гирькою'
-                + '<input type="file" accept="image/*" capture="environment" class="hidden snap-input" data-snap-scale="' + no + '" data-snap-label="Ваги №' + no + ', контрольна гирька"></label>'
+                + '<input type="file" accept="image/*" capture="environment" class="hidden snap-input" data-snap-scale="' + no + '" data-snap-label="' + scaleLabel(no) + '"></label>'
                 + '<div class="snap-preview hidden relative w-12 h-12 mt-2"><img class="w-12 h-12 object-cover rounded-lg" alt="">'
                 + '<button type="button" class="snap-remove absolute -top-2 -right-2 bg-red-500 text-white rounded-full w-6 h-6 text-xs font-bold" data-snap-scale="' + no + '" title="Видалити фото">✕</button></div>'
                 + '</div>';
@@ -797,11 +833,11 @@
             };
             return '<div class="zone rounded-xl p-3" data-zone="' + z.code + '">'
                 + '<div class="flex items-start justify-between gap-2">'
-                + '<div><span class="text-xs font-extrabold text-muted">' + z.code + '</span><div class="font-bold text-sm leading-snug">' + z.name + '</div></div>'
+                + '<div class="font-bold text-sm leading-snug">' + z.name + '</div>'
                 + '<span class="zone-status text-[11px] font-bold text-muted text-right"></span></div>'
                 + '<div class="mt-2 flex flex-wrap items-center gap-2">'
                 + '<label class="zone-shot cam-btn cursor-pointer font-bold py-1.5 px-3 rounded-lg text-xs flex items-center gap-1"><span class="zone-shot-text">📷 Фото зони</span>'
-                + '<input type="file" accept="image/*" capture="environment" class="hidden snap-input" data-snap-zone="' + z.code + '" data-snap-label="' + z.code + ' ' + z.name + '"></label>'
+                + '<input type="file" accept="image/*" capture="environment" class="hidden snap-input" data-snap-zone="' + z.code + '" data-snap-label="Санстан: ' + z.name + '"></label>'
                 + '<div class="zone-photos hidden grid grid-cols-3 gap-3 w-full"></div>'
                 + '<div class="ml-auto flex gap-1">' + btn(1, 'Незадовільно') + btn(2, 'Є зауваження') + btn(3, 'Чисто') + '</div></div>'
                 + '<textarea class="zone-comment hidden w-full mt-2 p-2 rounded-lg text-sm" rows="2" placeholder="Що не так (обовʼязково при оцінці 1 або 2)" data-zone="' + z.code + '"></textarea>'
@@ -1150,7 +1186,7 @@
             if (section === 'end') {
                 if (!zonesOpen()) { showToast('Звіт «Кінець зміни» — після 19:03: тоді з\'являться об\'єкти санстану для фото.', true); return; }
                 const problems = [];
-                todayZones().forEach(function (z) { const r = zoneCheck(z); if (!r.ok) problems.push(z.code + ' ' + z.name + ': ' + r.missing.join(', ')); });
+                todayZones().forEach(function (z) { const r = zoneCheck(z); if (!r.ok) problems.push(z.name + ': ' + r.missing.join(', ')); });
                 if (problems.length) { showToast('Санітарний стан не заповнено. ' + problems.join('; '), true); return; }
             }
             pendingSection = section;
@@ -1192,6 +1228,7 @@
                 if (el.querySelector('.scales')) {
                     scalePhotos = SCALES.filter(scalePhoto).map(function (no) { return { no: no, photo: scalePhoto(no) }; });
                     report += '   ⚖️ Ваги №' + SCALES[0] + '–' + SCALES[SCALES.length - 1] + ': фото з гирькою ' + scalePhotos.length + ' з ' + SCALES.length + '\n';
+                    SCALES.forEach(function (no) { report += '      ' + (scalePhoto(no) ? '📷 ' : '— ') + scaleLabel(no) + '\n'; });
                 }
                 if (el.querySelector('.snap-item') && capture.journal && capture.journal.photo) {
                     report += `   📷 Фото журналу додано\n`;
@@ -1205,7 +1242,7 @@
                         return { code: z.code, name: z.name, score: d.score, comment: String(d.comment || '').trim(), photos: photos, photo: photos[0] || null };
                     });
                     report += '   🧹 ' + zones.map(function (z) {
-                        return z.code + ' ' + z.name + ': ' + z.score + ' ' + (SCORE_MARK[z.score] || '') + (z.comment ? ' (' + z.comment + ')' : '') + (z.photos.length > 1 ? ', фото: ' + z.photos.length : '');
+                        return z.name + ': ' + z.score + ' ' + (SCORE_MARK[z.score] || '') + (z.comment ? ' (' + z.comment + ')' : '') + (z.photos.length > 1 ? ', фото: ' + z.photos.length : '');
                     }).join(' · ') + '\n';
                 }
             });
